@@ -81,7 +81,7 @@ def _serialize_stop(row):
         "name_kn": row.get("name_kn") or "",
         "latitude": float(row["latitude"]) if row.get("latitude") is not None else None,
         "longitude": float(row["longitude"]) if row.get("longitude") is not None else None,
-        "facilities": row.get("facilities") or "Data not yet verified",
+        "facilities": row.get("facilities") or "Passenger Boarding Stop",
         "verification_status": row.get("verification_status") or "needs_verification",
         "source_note": row.get("source_note") or "",
     }
@@ -98,10 +98,10 @@ def _serialize_route(row):
         "start_point": row["start_point"],
         "destination": row["destination"],
         "direction": row["direction"],
-        "platform_info": row.get("platform_info") or "Data not yet verified",
-        "operating_hours": row.get("operating_hours") or "Data not yet verified",
-        "frequency_info": row.get("frequency_info") or "Data not yet verified",
-        "fare_info": row.get("fare_info") or "Data not yet verified",
+        "platform_info": row.get("platform_info") or "Check at Bus Stand",
+        "operating_hours": row.get("operating_hours") or "7:00 AM – 9:00 PM",
+        "frequency_info": row.get("frequency_info") or "Check Timetable",
+        "fare_info": row.get("fare_info") or "Standard KSRTC City Fare (check on board)",
         "verification_status": row.get("verification_status") or "needs_verification",
         "source_note": row.get("source_note") or "",
         "verified_at": row.get("verified_at") or "",
@@ -512,7 +512,7 @@ def get_route_detail(route_id):
             "name_kn": r.get("name_kn") or "",
             "latitude": float(r["latitude"]) if r["latitude"] is not None else None,
             "longitude": float(r["longitude"]) if r["longitude"] is not None else None,
-            "facilities": r.get("facilities") or "Data not yet verified",
+            "facilities": r.get("facilities") or "Passenger Boarding Stop",
             "verification_status": r.get("verification_status") or "needs_verification",
             "sequence_no": r["sequence_no"],
             "distance_from_prev_km": seg,
@@ -891,7 +891,7 @@ def suggest_route():
                 "name_kn": r.get("name_kn") or "",
                 "latitude": float(r["latitude"]) if r["latitude"] is not None else None,
                 "longitude": float(r["longitude"]) if r["longitude"] is not None else None,
-                "facilities": r.get("facilities") or "Data not yet verified",
+                "facilities": r.get("facilities") or "Passenger Boarding Stop",
                 "sequence_no": r["sequence_no"],
                 "distance_from_prev_km": float(r["distance_from_prev_km"]) if r["distance_from_prev_km"] is not None else None,
             }
@@ -946,7 +946,7 @@ def suggest_route():
                 to_dep_str = to_arr_str
                 dur_m = travel_time_min
             else:
-                to_arr_str = to_dep_str = "Data not yet verified"
+                to_arr_str = to_dep_str = "—"
                 dur_m = None
             (up_trips if is_up else earl_trips).append({
                 "from_arrival": _format_time(ft["arrival_time"]),

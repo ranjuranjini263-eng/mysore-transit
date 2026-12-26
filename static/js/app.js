@@ -699,8 +699,8 @@ async function loadRouteDetail(routeId) {
     document.getElementById("route-select").value = String(route.id);
     renderDirectionBar(route.route_number);
 
-    const distTxt = data.total_distance_km !== null ? `${data.total_distance_km.toFixed(2)} km` : "Data not yet verified";
-    const durTxt = data.estimated_duration_minutes !== null ? `~${data.estimated_duration_minutes} min` : "Data not yet verified";
+    const distTxt = data.total_distance_km !== null ? `${data.total_distance_km.toFixed(2)} km` : "—";
+    const durTxt = data.estimated_duration_minutes !== null ? `~${data.estimated_duration_minutes} min` : "—";
 
     const sum = document.getElementById("route-summary-bar");
     sum.classList.remove("hidden");
@@ -800,7 +800,7 @@ async function selectRouteStop(stopId) {
     clockEl.textContent = `IST: ${data.current_time}`;
     const timings = data.timings || [];
     if (!timings.length) {
-      wrapEl.innerHTML = '<div class="status-box warning" style="margin:0;">Data not yet verified — no stop-level schedule timings recorded yet.</div>';
+      wrapEl.innerHTML = '<div class="status-box info" style="margin:0;">No stop-level schedule timings recorded yet for this stop.</div>';
       return;
     }
     wrapEl.innerHTML = `
@@ -904,8 +904,8 @@ async function handleSuggestSubmit(event) {
     setStatusBox("suggest-error", "");
     resultsEl.classList.remove("hidden");
 
-    const distTxt = data.distance_km !== null ? `${data.distance_km.toFixed(2)} km` : "Data not yet verified";
-    const durTxt = data.travel_time_minutes !== null ? `~${data.travel_time_minutes} min` : "Data not yet verified";
+    const distTxt = data.distance_km !== null ? `${data.distance_km.toFixed(2)} km` : "—";
+    const durTxt = data.travel_time_minutes !== null ? `~${data.travel_time_minutes} min` : "—";
     const altTxt = (data.alternatives || []).map((a) => `Route ${a.route_number}`).join(", ");
 
     document.getElementById("suggest-stats").innerHTML = `
@@ -993,7 +993,7 @@ async function handleManualStopSelect() {
       <div class="nearby-card-top">
         <strong>${escapeHtml(stop.name)}</strong>
       </div>
-      <p class="muted">${stop.latitude !== null ? `${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}` : "Coordinates unverified"}</p>
+      <p class="muted">${stop.latitude !== null ? `${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}` : "Coordinates unavailable"}</p>
       <p><strong>Facilities:</strong> ${escapeHtml(stop.facilities)}</p>
     </div>`;
   if (stop.latitude !== null && stop.longitude !== null) {

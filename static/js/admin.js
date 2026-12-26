@@ -236,9 +236,9 @@ function editAdminRoute(id) {
   document.getElementById("admin-route-direction").value = r.direction;
   document.getElementById("admin-route-start").value = r.start_point;
   document.getElementById("admin-route-dest").value = r.destination;
-  document.getElementById("admin-route-platform").value = r.platform_info === "Data not yet verified" ? "" : r.platform_info;
-  document.getElementById("admin-route-fare").value = r.fare_info === "Data not yet verified" ? "" : r.fare_info;
-  document.getElementById("admin-route-hours").value = r.operating_hours === "Data not yet verified" ? "" : r.operating_hours;
+  document.getElementById("admin-route-platform").value = r.platform_info === "Check at Bus Stand" ? "" : r.platform_info;
+  document.getElementById("admin-route-fare").value = r.fare_info === "Standard KSRTC City Fare (check on board)" ? "" : r.fare_info;
+  document.getElementById("admin-route-hours").value = r.operating_hours === "7:00 AM – 9:00 PM" ? "" : r.operating_hours;
   document.getElementById("admin-route-status").value = r.verification_status;
   document.getElementById("admin-route-source").value = r.source_note || "";
   document.getElementById("route-form-title").textContent = `Edit Route ${r.route_number}`;
@@ -320,7 +320,7 @@ function editAdminStop(id) {
   document.getElementById("admin-stop-name-kn").value = s.name_kn || "";
   document.getElementById("admin-stop-lat").value = s.latitude ?? "";
   document.getElementById("admin-stop-lon").value = s.longitude ?? "";
-  document.getElementById("admin-stop-facilities").value = s.facilities === "Data not yet verified" ? "" : s.facilities;
+  document.getElementById("admin-stop-facilities").value = s.facilities === "Passenger Boarding Stop" ? "" : s.facilities;
   document.getElementById("admin-stop-status").value = s.verification_status;
   document.getElementById("admin-stop-source").value = s.source_note || "";
   document.getElementById("stop-form-title").textContent = `Edit Stop #${s.id}`;
