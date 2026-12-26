@@ -13,6 +13,7 @@ from config import Config
 from db import query_all, query_one
 from services.timetable import (
     calculate_journey_eta,
+    fmt_ampm,
     get_buses_for_route,
     get_next_buses_for_stop,
     get_route_timetable,
@@ -413,13 +414,13 @@ def _handle_journey_search(from_stop, to_stop, lang):
     if next_bus:
         time_label = f"{next_bus['journey_duration_min']} min (scheduled timetable)"
         eta_line_en = (
-            f"Next scheduled bus: departs {from_stop['name']} at {next_bus['boarding_departure']} "
-            f"(wait: {next_bus['waiting_time_min']} min), arrives {to_stop['name']} at {next_bus['destination_arrival']} "
-            f"[Bus: {next_bus['bus_number']} | {next_bus['operating_days']} — Scheduled, NOT live GPS]."
+            f"SCHEDULED next bus: departs {from_stop['name']} at {next_bus['boarding_departure_ampm']} "
+            f"(wait: {next_bus['waiting_time_min']} min), arrives {to_stop['name']} at {next_bus['destination_arrival_ampm']} "
+            f"[Bus: {next_bus['bus_number']} | {next_bus['operating_days']} — NOT Live GPS]."
         )
         eta_line_kn = (
-            f"ಮುಂದಿನ ನಿಗದಿತ ಬಸ್: {next_bus['boarding_departure']} ಕ್ಕೆ ಹೊರಟು {next_bus['destination_arrival']} ಕ್ಕೆ ತಲುಪುತ್ತದೆ "
-            f"(ಕಾಯುವ ಸಮಯ: {next_bus['waiting_time_min']} ನಿಮಿಷ, ಪ್ರಯಾಣ: {next_bus['journey_duration_min']} ನಿಮಿಷ — ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ, ಲೈವ್ GPS ಅಲ್ಲ)."
+            f"ಮುಂದಿನ ನಿಗದಿತ ಬಸ್: {next_bus['boarding_departure_ampm']} ಕ್ಕೆ ಹೊರಟು {next_bus['destination_arrival_ampm']} ಕ್ಕೆ ತಲುಪುತ್ತದೆ "
+            f"(ಕಾಯುವ ಸಮಯ: {next_bus['waiting_time_min']} ನಿಮಿಷ, ಪ್ರಯಾಣ: {next_bus['journey_duration_min']} ನಿಮಿಷ — ಲೈವ್ GPS ಅಲ್ಲ)."
         )
     else:
         time_label = f"~{est_min} min (distance estimate)" if est_min is not None else "Not listed"
@@ -435,12 +436,14 @@ def _handle_journey_search(from_stop, to_stop, lang):
         )
     alt_label = f" Alternative route(s): {', '.join(alt_numbers)}." if alt_numbers else ""
 
+    inter_names = [s["name_kn"] or s["name"] if lang == "kn" else s["name"] for s in intermediates]
+    inter_line_en = f"Intermediate stops ({len(intermediates)}): {' → '.join(inter_names)}.\n" if intermediates else "Intermediate stops: None (direct next stop).\n"
     if lang == "en":
         reply = (
             f"Best direct bus from {from_stop['name']} to {to_stop['name']}: "
             f"Route {chosen['route_number']} ({chosen['direction']}).{alt_label}\n"
-            f"Board at: {from_stop['name']} → Alight at: {to_stop['name']} "
-            f"({len(intermediates)} intermediate stop(s)).\n"
+            f"Board at: {from_stop['name']} → Alight at: {to_stop['name']}.\n"
+            f"{inter_line_en}"
             f"Distance: {dist_label} | Duration: {time_label}.\n"
             f"{eta_line_en}"
         )
@@ -658,26 +661,26 @@ def _handle_timetable_query(route_num, stop_obj, lang):
         earlier = data["earlier"]
         if upcoming:
             lines = [
-                f"• Route {u['route_number']} ({u['direction']}) — Arr {u['arrival_time']} / Dep {u['departure_time']} (wait {u['waiting_time_min']} min | {u['bus_number']} | {u['operating_days']})"
+                f"• Route {u['route_number']} ({u['direction']}) — Arr {u['arrival_time_ampm']} / Dep {u['departure_time_ampm']} (wait {u['waiting_time_min']} min | {u['bus_number']} | {u['operating_days']})"
                 for u in upcoming
             ]
             reply = (
-                f"Scheduled upcoming arrivals at {stop_obj['name']} (as of {now_str} IST — Scheduled Timetable, NOT live GPS):\n"
+                f"SCHEDULED upcoming arrivals at {stop_obj['name']} (as of {fmt_ampm(now_str)} IST — NOT Live GPS):\n"
                 + "\n".join(lines)
                 if lang == "en"
-                else f"{stop_obj.get('name_kn') or stop_obj['name']} ನಿಲ್ದಾಣದ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್ ಸಮಯ ({now_str} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
+                else f"{stop_obj.get('name_kn') or stop_obj['name']} ನಿಲ್ದಾಣದ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್ ಸಮಯ ({fmt_ampm(now_str)} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
                 + "\n".join(lines)
             )
         elif earlier:
             lines = [
-                f"• Route {e['route_number']} ({e['direction']}) — {e['departure_time']} ({e['operating_days']})"
+                f"• Route {e['route_number']} ({e['direction']}) — {e['departure_time_ampm']} ({e['operating_days']})"
                 for e in earlier[:4]
             ]
             reply = (
-                f"No more scheduled departures remain today after {now_str} IST at {stop_obj['name']}. Earlier scheduled trips:\n"
+                f"No more SCHEDULED departures remain today after {fmt_ampm(now_str)} IST at {stop_obj['name']}. Earlier scheduled trips:\n"
                 + "\n".join(lines)
                 if lang == "en"
-                else f"ಇಂದು {now_str} IST ನಂತರ {stop_obj.get('name_kn') or stop_obj['name']} ನಲ್ಲಿ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳಿಲ್ಲ. ಹಿಂದಿನ ಸಮಯಗಳು:\n"
+                else f"ಇಂದು {fmt_ampm(now_str)} IST ನಂತರ {stop_obj.get('name_kn') or stop_obj['name']} ನಲ್ಲಿ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳಿಲ್ಲ. ಹಿಂದಿನ ಸಮಯಗಳು:\n"
                 + "\n".join(lines)
             )
         else:
@@ -724,25 +727,33 @@ def _handle_timetable_query(route_num, stop_obj, lang):
         tt, _ = get_route_timetable(primary["id"], day_filter="Today")
         trips = tt["trips"] if tt else []
         upcoming_trips = [t for t in trips if t.get("is_upcoming")]
+        svc_meta = (
+            f"First bus: {tt['first_service_ampm']} | Last bus: {tt['last_service_ampm']} | Interval: every {tt['service_interval_min']} min ({tt['operating_days']})"
+            + (" [Sample Schedule]" if tt.get("is_sample_schedule") else "")
+            if tt else ""
+        )
         if upcoming_trips:
             lines = [
-                f"• {t['trip_label']} ({t['bus_number']}): {t['start_time']} → {t['end_time']} ({t['duration_min']} min | {t['operating_days']})"
+                f"• {t['trip_label']} ({t['bus_number']}): {t['start_time_ampm']} → {t['end_time_ampm']} ({t['duration_min']} min | {t['operating_days']})"
                 for t in upcoming_trips[:5]
             ]
             reply = (
-                f"Next scheduled buses on Route {primary['route_number']} ({primary['start_point']} → {primary['destination']}, as of {now_str} IST — Scheduled Timetable, NOT live GPS):\n"
+                f"SCHEDULED next buses on Route {primary['route_number']} ({primary['start_point']} → {primary['destination']}, as of {fmt_ampm(now_str)} IST — NOT Live GPS):\n"
+                f"{svc_meta}\n"
                 + "\n".join(lines)
                 if lang == "en"
-                else f"ಮಾರ್ಗ {primary['route_number']} ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳು ({now_str} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
+                else f"ಮಾರ್ಗ {primary['route_number']} ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳು ({fmt_ampm(now_str)} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
+                f"{svc_meta}\n"
                 + "\n".join(lines)
             )
         elif trips:
-            lines = [f"• {t['trip_label']}: {t['start_time']} → {t['end_time']} ({t['operating_days']})" for t in trips[:4]]
+            lines = [f"• {t['trip_label']}: {t['start_time_ampm']} → {t['end_time_ampm']} ({t['operating_days']})" for t in trips[:4]]
             reply = (
-                f"No more scheduled departures remain today after {now_str} IST on Route {primary['route_number']}. First trips:\n"
+                f"No more SCHEDULED departures remain today after {fmt_ampm(now_str)} IST on Route {primary['route_number']}.\n"
+                f"{svc_meta}\nFirst trips:\n"
                 + "\n".join(lines)
                 if lang == "en"
-                else f"ಇಂದು {now_str} IST ನಂತರ ಮಾರ್ಗ {primary['route_number']} ನಲ್ಲಿ ಬಸ್‌ಗಳಿಲ್ಲ. ಮೊದಲ ಸಮಯಗಳು:\n"
+                else f"ಇಂದು {fmt_ampm(now_str)} IST ನಂತರ ಮಾರ್ಗ {primary['route_number']} ನಲ್ಲಿ ಬಸ್‌ಗಳಿಲ್ಲ.\n{svc_meta}\nಮೊದಲ ಸಮಯಗಳು:\n"
                 + "\n".join(lines)
             )
         else:
@@ -843,10 +854,11 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
 
     asks_nearby = any(k in low for k in ("nearest", "nearby", "closest", "near me", "ಹತ್ತಿರ", "ಸಮೀಪ"))
     asks_timetable = any(k in low for k in (
-        "next bus", "when will", "what time", "time does", "reach", "arrival", "arrive",
+        "next bus", "when will", "when is", "what time", "time does", "reach", "arrival", "arrive",
         "departure", "timetable", "schedule", "timing", "timings", "eta", "estimated arrival",
+        "last bus", "first bus", "interval", "frequency",
         "waiting", "wait time", "how long", "duration", "live", "track", "tracking", "gps",
-        "where is", "ಯಾವಾಗ", "ಸಮಯ", "ವೇಳಾಪಟ್ಟಿ", "ತಲುಪುತ್ತದೆ", "ಎಷ್ಟು ಹೊತ್ತು", "ಲೈವ್", "ಎಲ್ಲಿದೆ",
+        "where is", "ಯಾವಾಗ", "ಸಮಯ", "ವೇಳಾಪಟ್ಟಿ", "ತಲುಪುತ್ತದೆ", "ಎಷ್ಟು ಹೊತ್ತು", "ಕೊನೆಯ ಬಸ್", "ಮೊದಲ ಬಸ್", "ಲೈವ್", "ಎಲ್ಲಿದೆ",
     ))
     asks_fleet = any(k in low for k in (
         "which buses", "what buses", "buses operate", "bus numbers", "fleet", "operating buses",

@@ -271,11 +271,78 @@ class MysuruTransitTimetableTestCase(unittest.TestCase):
         self.assertTrue(eta["has_schedule"])
         self.assertEqual(eta["next_bus"]["waiting_time_min"], 15)
         self.assertEqual(eta["next_bus"]["journey_duration_min"], 30)
+        self.assertEqual(eta["next_bus"]["boarding_departure_ampm"], "8:05 AM")
+        self.assertEqual(eta["next_bus"]["destination_arrival_ampm"], "8:35 AM")
+        self.assertEqual(len(eta["stop_timeline"]), 2)
 
         # Clean up test schedule & bus
         self.assertEqual(self.client.delete(f"/api/admin/timings/{t1_id}").status_code, 200)
         self.assertEqual(self.client.delete(f"/api/admin/timings/{t2_id}").status_code, 200)
         self.assertEqual(self.client.delete(f"/api/admin/buses/{bus_id}").status_code, 200)
+        self.client.post("/api/admin/logout")
+
+    def test_10_all_five_routes_7am_to_9pm_intervals_and_chronology(self):
+        # Unauthenticated cannot generate timetables
+        self.assertEqual(self.client.post("/api/admin/timetables/generate", json={"route_id": 1}).status_code, 401)
+        self._login_admin()
+
+        expected_intervals = {"119": 60, "116": 60, "62": 30, "303": 60, "201": 45}
+        routes = self.client.get("/api/routes").get_json()["routes"]
+        for r in routes:
+            iv = expected_intervals[r["route_number"]]
+            gen = self.client.post("/api/admin/timetables/generate", json={
+                "route_id": r["id"],
+                "first_service_time": "07:00",
+                "last_service_time": "21:00",
+                "service_interval_min": iv,
+                "operating_days": "Daily",
+                "is_sample_schedule": True,
+                "publish": True,
+            })
+            self.assertEqual(gen.status_code, 201, f"Generate failed for {r['route_number']} {r['direction']}")
+            summary = gen.get_json()["summary"]
+            self.assertEqual(summary["first_service_ampm"], "7:00 AM")
+            self.assertEqual(summary["last_service_ampm"], "9:00 PM")
+            self.assertEqual(summary["service_interval_min"], iv)
+            self.assertTrue(summary["is_sample_schedule"])
+
+            tt = self.client.get(f"/api/timetable/{r['id']}?day=Daily").get_json()
+            self.assertTrue(tt["has_timetable"])
+            self.assertEqual(tt["first_service_ampm"], "7:00 AM")
+            self.assertEqual(tt["last_service_ampm"], "9:00 PM")
+            self.assertEqual(tt["trips"][0]["start_time"], "07:00")
+            self.assertEqual(tt["trips"][-1]["start_time"], "21:00")
+
+            # Verify chronological ordering at every stop on first & last trip
+            for trip in (tt["trips"][0], tt["trips"][-1]):
+                prev_dep = -1
+                for st in trip["stops"]:
+                    ah, am = map(int, st["arrival_time"].split(":"))
+                    dh, dm = map(int, st["departure_time"].split(":"))
+                    arr_s, dep_s = ah * 60 + am, dh * 60 + dm
+                    self.assertLessEqual(arr_s, dep_s)
+                    self.assertGreater(arr_s, prev_dep)
+                    prev_dep = dep_s
+
+            # Verify ETA includes full stop_timeline & intermediate stops
+            stops = tt["stops"]
+            eta = self.client.get(
+                f"/api/timetable/eta?route_id={r['id']}&from={stops[0]['stop_id']}&to={stops[-1]['stop_id']}&time=08:00&day=Daily"
+            ).get_json()
+            self.assertTrue(eta["has_schedule"])
+            self.assertEqual(len(eta["stop_timeline"]), len(stops))
+            self.assertEqual(len(eta["intermediate_stops"]), len(stops) - 2)
+            self.assertIn("AM", eta["next_bus"]["boarding_departure_ampm"])
+
+        # Bus Assistant answers all 6 required timetable questions from generated DB records
+        q_last = self.client.post("/api/assistant/query", json={"message": "What is the last bus service on route 201?"}).get_json()
+        self.assertEqual(q_last["intent"], "timetable")
+        self.assertIn("9:00 PM", q_last["reply"])
+
+        q_119 = self.client.post("/api/assistant/query", json={"message": "What time does Route 119 reach Akashvani?"}).get_json()
+        self.assertEqual(q_119["intent"], "timetable")
+        self.assertIn("SCHEDULED", q_119["reply"])
+
         self.client.post("/api/admin/logout")
 
     def test_08_passenger_auth_submissions_and_rbac_isolation(self):

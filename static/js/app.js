@@ -276,7 +276,7 @@ function renderTimetableCardHtml(card) {
       (u) => `
       <div class="trk-card-meta-row">
         <span><strong>Route ${escapeHtml(u.route_number || "")}</strong> ${u.trip_label ? `(${escapeHtml(u.trip_label)})` : ""}</span>
-        <span>${escapeHtml(u.departure_time || u.arrival_time)}${u.waiting_time_min !== undefined && u.waiting_time_min !== null ? ` • wait ${u.waiting_time_min} min` : ""} • ${escapeHtml(u.operating_days || "Daily")}</span>
+        <span>${escapeHtml(u.departure_time_ampm || u.departure_time || u.arrival_time_ampm || u.arrival_time)}${u.waiting_time_min !== undefined && u.waiting_time_min !== null ? ` • wait ${u.waiting_time_min} min` : ""} • ${escapeHtml(u.operating_days || "Daily")}</span>
       </div>`
     )
     .join("");
@@ -284,7 +284,7 @@ function renderTimetableCardHtml(card) {
     <div class="trk-card">
       <div class="trk-card-header">
         <strong>${escapeHtml(card.title || "Scheduled Timetable")}</strong>
-        <span class="badge badge-partially_verified">Scheduled &bull; NOT Live GPS</span>
+        <span class="badge badge-partially_verified">SCHEDULED</span>
       </div>
       ${rows || '<div class="muted" style="font-size:0.84rem;">No upcoming published departures found.</div>'}
       <div class="trk-card-actions" style="margin-top:8px;">
@@ -303,9 +303,9 @@ function renderEtaCardHtml(eta) {
         <span class="badge badge-partially_verified">Scheduled ETA</span>
       </div>
       <div class="trk-card-grid">
-        <div><small>Board (${escapeHtml(eta.boarding_stop.name)})</small><strong>${escapeHtml(nb.boarding_departure)}</strong></div>
+        <div><small>Board (${escapeHtml(eta.boarding_stop.name)})</small><strong>${escapeHtml(nb.boarding_departure_ampm || nb.boarding_departure)}</strong></div>
         <div><small>Wait Time</small><strong>${nb.waiting_time_min} min</strong></div>
-        <div><small>Arrive (${escapeHtml(eta.destination_stop.name)})</small><strong>${escapeHtml(nb.destination_arrival)}</strong></div>
+        <div><small>Arrive (${escapeHtml(eta.destination_stop.name)})</small><strong>${escapeHtml(nb.destination_arrival_ampm || nb.destination_arrival)}</strong></div>
         <div><small>Journey Duration</small><strong>${nb.journey_duration_min} min</strong></div>
       </div>
       <div class="trk-card-actions" style="margin-top:8px;">
@@ -492,25 +492,43 @@ async function calculateTimetableEta(event) {
       return;
     }
     const nb = data.next_bus;
+    const sampleBadge = data.is_sample_schedule
+      ? ' <span class="badge badge-needs_verification">Sample Data</span>'
+      : '';
     const summaryHtml = nb
       ? `
         <div class="stats-grid" style="margin-bottom:12px;">
-          <div class="stat-card"><span class="stat-label">Next Bus (Scheduled)</span><span class="stat-value">${escapeHtml(nb.boarding_departure)}</span></div>
+          <div class="stat-card"><span class="stat-label">Next Bus (SCHEDULED)</span><span class="stat-value">${escapeHtml(nb.boarding_departure_ampm || nb.boarding_departure)}</span></div>
           <div class="stat-card"><span class="stat-label">Waiting Time</span><span class="stat-value">${nb.waiting_time_min} min</span></div>
-          <div class="stat-card"><span class="stat-label">Arrival at Destination</span><span class="stat-value">${escapeHtml(nb.destination_arrival)}</span></div>
+          <div class="stat-card"><span class="stat-label">Arrival at Destination</span><span class="stat-value">${escapeHtml(nb.destination_arrival_ampm || nb.destination_arrival)}</span></div>
           <div class="stat-card"><span class="stat-label">Journey Duration</span><span class="stat-value">${nb.journey_duration_min} min</span></div>
           <div class="stat-card"><span class="stat-label">Bus / Trip</span><span class="stat-value" style="font-size:0.95rem;">${escapeHtml(nb.bus_number)}<br/><small class="muted">${escapeHtml(nb.trip_label)}</small></span></div>
           <div class="stat-card"><span class="stat-label">Operating Days</span><span class="stat-value" style="font-size:0.95rem;">${escapeHtml(nb.operating_days)}</span></div>
         </div>`
       : `<div class="status-box warning">${escapeHtml(data.message)}</div>`;
 
+    const timelineRows = (data.stop_timeline || [])
+      .map(
+        (st) => `
+        <tr>
+          <td>${st.sequence_no}</td>
+          <td><strong>${escapeHtml(st.name)}</strong>${st.role === "boarding" ? ' <span class="badge badge-active">Boarding</span>' : st.role === "destination" ? ' <span class="badge badge-partially_verified">Destination</span>' : ' <span class="muted" style="font-size:0.78rem;">(Intermediate)</span>'}</td>
+          <td>${escapeHtml(st.arrival_time_ampm || st.arrival_time)}</td>
+          <td><strong>${escapeHtml(st.departure_time_ampm || st.departure_time)}</strong></td>
+        </tr>`
+      )
+      .join("");
+    const timelineHtml = timelineRows
+      ? `<h4 style="margin:14px 0 6px;color:var(--navy);">Complete Stop-by-Stop Schedule (${nb ? escapeHtml(nb.trip_label) : "First Trip"} — ${data.intermediate_stops_count} intermediate stop(s))</h4><div class="table-scroll" style="margin-bottom:14px;"><table class="data-table"><thead><tr><th>#</th><th>Bus Stop</th><th>Scheduled Arrival</th><th>Scheduled Departure</th></tr></thead><tbody>${timelineRows}</tbody></table></div>`
+      : "";
+
     const tripRows = (data.trips || [])
       .map(
         (t) => `
         <tr class="${t.is_upcoming ? "row-upcoming" : "row-passed"}">
           <td><strong>${escapeHtml(t.trip_label)}</strong><br/><small class="muted">${escapeHtml(t.bus_number)}</small></td>
-          <td>${escapeHtml(t.boarding_arrival)} / <strong>${escapeHtml(t.boarding_departure)}</strong></td>
-          <td><strong>${escapeHtml(t.destination_arrival)}</strong></td>
+          <td>${escapeHtml(t.boarding_arrival_ampm || t.boarding_arrival)} / <strong>${escapeHtml(t.boarding_departure_ampm || t.boarding_departure)}</strong></td>
+          <td><strong>${escapeHtml(t.destination_arrival_ampm || t.destination_arrival)}</strong></td>
           <td>${t.journey_duration_min} min</td>
           <td>${t.is_upcoming ? `${t.waiting_time_min} min` : '<span class="muted">Departed</span>'}</td>
           <td>${escapeHtml(t.operating_days)}</td>
@@ -520,8 +538,10 @@ async function calculateTimetableEta(event) {
       .join("");
 
     out.innerHTML =
-      `<div class="status-box success" style="margin-bottom:12px;"><strong>${escapeHtml(data.schedule_type)}</strong> &bull; ${escapeHtml(data.boarding_stop.name)} &rarr; ${escapeHtml(data.destination_stop.name)}${data.distance_km !== null ? ` (${data.distance_km.toFixed(2)} km)` : ""} &bull; Checked at ${escapeHtml(data.query_time)} IST</div>` +
+      `<div class="status-box success" style="margin-bottom:12px;"><strong>${escapeHtml(data.schedule_type)}</strong>${sampleBadge} &bull; ${escapeHtml(data.boarding_stop.name)} &rarr; ${escapeHtml(data.destination_stop.name)}${data.distance_km !== null ? ` (${data.distance_km.toFixed(2)} km)` : ""} &bull; Checked at ${escapeHtml(data.query_time_ampm || data.query_time)} IST</div>` +
       summaryHtml +
+      timelineHtml +
+      `<h4 style="margin:10px 0 6px;color:var(--navy);">All Scheduled Trips (${data.trips.length})</h4>` +
       `<div class="table-scroll"><table class="data-table"><thead><tr><th>Trip / Bus</th><th>Board Arr/Dep</th><th>Dest Arr</th><th>Duration</th><th>Wait</th><th>Days</th><th>Status</th></tr></thead><tbody>${tripRows}</tbody></table></div>`;
   } catch (err) {
     out.innerHTML = `<div class="status-box error">${escapeHtml(err.message)}</div>`;
@@ -541,15 +561,22 @@ async function loadFullRouteTimetable() {
   try {
     const data = await apiRequest(`/api/timetable/${encodeURIComponent(routeId)}?day=${encodeURIComponent(dayVal)}`);
     heading.textContent = `Route ${data.route.route_number} (${data.route.direction}) — Stop Timetable`;
-    meta.textContent = `${data.route.start_point} → ${data.route.destination} • ${data.trip_count} trip(s) • ${data.schedule_type}`;
-    if (clockBadge) clockBadge.textContent = `Scheduled • ${data.current_day} ${data.current_time} IST`;
+    const sampleNote = data.is_sample_schedule ? " • Sample Schedule Data" : "";
+    meta.textContent = `${data.route.start_point} → ${data.route.destination} • First: ${data.first_service_ampm} | Last: ${data.last_service_ampm} | Every ${data.service_interval_min} min | ${data.operating_days} • ${data.trip_count} trip(s)${sampleNote}`;
+    if (clockBadge) clockBadge.textContent = `SCHEDULED • ${data.current_day} ${data.current_time_ampm || data.current_time} IST`;
 
-    chips.innerHTML = (data.buses || []).length
-      ? `<span class="muted" style="font-size:0.84rem;margin-right:6px;">Assigned Buses:</span>` +
-        data.buses
-          .map((b) => `<span class="badge badge-partially_verified" style="margin-right:6px;">${escapeHtml(b.bus_number)} (${escapeHtml(b.vehicle_type || "City Bus")})</span>`)
-          .join("")
-      : '<span class="muted" style="font-size:0.84rem;">No buses assigned to this route yet.</span>';
+    chips.innerHTML =
+      `<div class="stats-grid" style="margin-bottom:10px;">` +
+      `<div class="stat-card"><span class="stat-label">First Service</span><span class="stat-value">${escapeHtml(data.first_service_ampm)}</span></div>` +
+      `<div class="stat-card"><span class="stat-label">Last Service</span><span class="stat-value">${escapeHtml(data.last_service_ampm)}</span></div>` +
+      `<div class="stat-card"><span class="stat-label">Service Interval</span><span class="stat-value">Every ${data.service_interval_min} min</span></div>` +
+      `<div class="stat-card"><span class="stat-label">Operating Days</span><span class="stat-value">${escapeHtml(data.operating_days)}</span></div>` +
+      `</div>` +
+      (data.is_sample_schedule ? '<div class="status-box warning" style="margin-bottom:10px;"><strong>Sample Schedule Data:</strong> Demonstration timetable generated deterministically from stored Mysuru route distances (7:00 AM – 9:00 PM). Administrators can adjust intervals or replace with field-verified timings.</div>' : '') +
+      ((data.buses || []).length
+        ? `<span class="muted" style="font-size:0.84rem;margin-right:6px;">Assigned Buses:</span>` +
+          data.buses.map((b) => `<span class="badge badge-partially_verified" style="margin-right:6px;">${escapeHtml(b.bus_number)} (${escapeHtml(b.vehicle_type || "City Bus")})</span>`).join("")
+        : '<span class="muted" style="font-size:0.84rem;">No buses assigned to this route yet.</span>');
 
     if (!data.has_timetable) {
       container.innerHTML = '<div class="status-box warning" style="margin:0;">No published stop-level timetable entries have been added for this route and day filter yet. Administrators can add and publish schedules in the Bus Admin Dashboard.</div>';
@@ -564,8 +591,8 @@ async function loadFullRouteTimetable() {
             <tr class="${s.is_upcoming ? "row-upcoming" : "row-passed"}">
               <td>${s.sequence_no ?? "—"}</td>
               <td><strong>${escapeHtml(s.stop_name)}</strong>${s.stop_name_kn ? ` <small class="muted">${escapeHtml(s.stop_name_kn)}</small>` : ""}</td>
-              <td>${escapeHtml(s.arrival_time)}</td>
-              <td><strong>${escapeHtml(s.departure_time)}</strong></td>
+              <td>${escapeHtml(s.arrival_time_ampm || s.arrival_time)}</td>
+              <td><strong>${escapeHtml(s.departure_time_ampm || s.departure_time)}</strong></td>
               <td>${s.is_upcoming ? '<span class="badge badge-active">Upcoming</span>' : '<span class="badge badge-unavailable">Passed</span>'}</td>
             </tr>`
           )
@@ -573,8 +600,8 @@ async function loadFullRouteTimetable() {
         return `
           <details class="card" style="margin-bottom:10px;padding:12px 14px;" ${trip.is_upcoming ? "open" : ""}>
             <summary style="cursor:pointer;font-weight:700;color:var(--navy);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <span>${escapeHtml(trip.trip_label)} &bull; ${escapeHtml(trip.bus_number)} (${escapeHtml(trip.start_time)} &rarr; ${escapeHtml(trip.end_time)})</span>
-              <span class="muted" style="font-weight:600;font-size:0.82rem;">${trip.duration_min !== null ? `${trip.duration_min} min • ` : ""}${escapeHtml(trip.operating_days)}</span>
+              <span>${escapeHtml(trip.trip_label)} &bull; ${escapeHtml(trip.bus_number)} (${escapeHtml(trip.start_time_ampm || trip.start_time)} &rarr; ${escapeHtml(trip.end_time_ampm || trip.end_time)})</span>
+              <span class="muted" style="font-weight:600;font-size:0.82rem;">${trip.duration_min !== null ? `${trip.duration_min} min • ` : ""}${escapeHtml(trip.operating_days)} • SCHEDULED</span>
             </summary>
             <div class="table-scroll" style="margin-top:10px;">
               <table class="data-table">

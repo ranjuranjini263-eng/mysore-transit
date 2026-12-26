@@ -25,6 +25,8 @@ from db import DuplicateRecordError, ForeignKeyError, execute_write, query_all, 
 from services.assistant import process_assistant_query
 from services.timetable import (
     calculate_journey_eta,
+    fmt_ampm,
+    generate_route_schedule_trips,
     get_buses_for_route,
     get_next_buses_for_stop,
     get_route_timetable,
@@ -790,7 +792,9 @@ def get_timings():
             "operating_days": row.get("operating_days") or "Daily",
             "is_active": bool(row.get("is_active", 1)),
             "arrival_time": _format_time(row["arrival_time"]),
+            "arrival_time_ampm": fmt_ampm(row["arrival_time"]),
             "departure_time": _format_time(row["departure_time"]),
+            "departure_time_ampm": fmt_ampm(row["departure_time"]),
             "verification_status": row.get("verification_status") or "needs_verification",
             "is_upcoming": is_up,
         }
@@ -1270,6 +1274,8 @@ def admin_overview():
         """
         SELECT r.id, r.route_number, r.direction, r.start_point, r.destination,
                r.verification_status, r.is_active, r.verified_at, r.verified_by,
+               r.first_service_time, r.last_service_time, r.service_interval_min,
+               r.operating_days, r.is_sample_schedule,
                (SELECT COUNT(*) FROM route_stop_sequence rss WHERE rss.route_id = r.id) AS stop_count,
                (SELECT COUNT(*) FROM bus_schedules bs WHERE bs.route_id = r.id) AS schedule_count,
                (SELECT COUNT(*) FROM buses b WHERE b.route_id = r.id AND b.is_active = 1) AS bus_count
@@ -1728,6 +1734,41 @@ def admin_verify_timing(timing_id):
         return jsonify({"error": "Invalid status."}), 400
     execute_write("UPDATE bus_schedules SET verification_status=%s WHERE id=%s", (new_status, timing_id))
     return jsonify({"message": f"Schedule status updated to {new_status}.", "verification_status": new_status})
+
+
+@app.route("/api/admin/timetables/generate", methods=["POST"])
+@admin_required(("superadmin", "admin"))
+def admin_generate_timetable():
+    """
+    Deterministically generate scheduled trips for a route between
+    first_service_time and last_service_time using a configurable interval.
+    """
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+    route_id, err = _parse_int(data.get("route_id"), "route_id", 1)
+    if err:
+        return jsonify({"error": err}), 400
+    res, err = generate_route_schedule_trips(
+        route_id=route_id,
+        first_time=data.get("first_service_time") or "07:00",
+        last_time=data.get("last_service_time") or "21:00",
+        interval_min=data.get("service_interval_min"),
+        operating_days=data.get("operating_days") or "Daily",
+        bus_id=data.get("bus_id"),
+        is_sample=bool(data.get("is_sample_schedule", True)),
+        publish=bool(data.get("publish", True)),
+    )
+    if err:
+        return jsonify({"error": err}), 400
+    return jsonify({
+        "message": (
+            f"Generated {res['trip_count']} trips ({res['rows_created']} stop timings) "
+            f"for Route {res['route_number']} ({res['direction']}) from {res['first_service_ampm']} "
+            f"to {res['last_service_ampm']} every {res['service_interval_min']} min."
+        ),
+        "summary": res,
+    }), 201
 
 
 @app.route("/api/admin/timings/bulk-verify", methods=["POST"])

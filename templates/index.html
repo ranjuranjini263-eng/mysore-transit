@@ -137,11 +137,11 @@
           <div class="starter-prompts" id="assistant-prompts">
             <span class="muted small-label" data-i18n="tryAsking">Suggested questions:</span>
             <div class="prompt-chips">
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">When will the next bus arrive on route 303?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What time does the bus reach Akashvani?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">When is the next bus on route 303?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What time does Route 119 reach Akashvani?</button>
               <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">How long from CBS to KRS Dam?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Which buses operate on route 303?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Show me route 201</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What is the last bus service on route 201?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What are the intermediate stops on route 116?</button>
               <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?</button>
             </div>
           </div>
@@ -862,6 +862,55 @@
 
         <!-- TAB: SCHEDULES -->
         <div id="admin-tab-timings" class="admin-tab-panel">
+          <div class="card" style="margin-bottom:16px;">
+            <h3 style="margin-top:0;">Generate Route Schedule (Configurable Service Interval)</h3>
+            <p class="muted" style="margin-top:0;">Deterministically generates ordered stop-by-stop trips using route distances &mdash; no random times. Replaces existing trips for the selected route.</p>
+            <form id="admin-gen-schedule-form" onsubmit="generateAdminRouteSchedule(event)">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="gen-route">Route &amp; Direction *</label>
+                  <select id="gen-route" required onchange="syncGeneratorDefaultsFromRoute()"></select>
+                </div>
+                <div class="form-group">
+                  <label for="gen-bus">Assigned Bus (optional)</label>
+                  <select id="gen-bus"></select>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="gen-first">First Bus Service (IST) *</label>
+                  <input id="gen-first" type="time" value="07:00" required />
+                </div>
+                <div class="form-group">
+                  <label for="gen-last">Last Bus Service (IST) *</label>
+                  <input id="gen-last" type="time" value="21:00" required />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="gen-interval">Service Interval (minutes, 10–240) *</label>
+                  <input id="gen-interval" type="number" min="10" max="240" value="60" required />
+                </div>
+                <div class="form-group">
+                  <label for="gen-days">Operating Days *</label>
+                  <input id="gen-days" type="text" list="operating-days-list" value="Daily" maxlength="80" required />
+                </div>
+              </div>
+              <div class="form-row-2" style="align-items:end;">
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="gen-sample">Data Type</label>
+                  <select id="gen-sample">
+                    <option value="1" selected>Sample / Demonstration Schedule</option>
+                    <option value="0">Field-Verified Timetable</option>
+                  </select>
+                </div>
+                <div class="form-actions" style="margin-bottom:0;">
+                  <button type="submit" class="btn btn-primary">Generate &amp; Publish Trips</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
           <div class="split-layout">
             <div class="card">
               <h3 id="timing-form-title">Add Schedule Timing</h3>
@@ -1068,9 +1117,9 @@
   </script>
   <script src="{{ url_for('static', filename='js/maps.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='js/i18n.js') }}?v=5"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=22"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=23"></script>
   {% if initial_view == 'admin' %}
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=9"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=10"></script>
   {% endif %}
 </body>
 </html>

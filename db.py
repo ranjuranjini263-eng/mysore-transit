@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS bus_routes (
   platform_info TEXT NOT NULL DEFAULT '',
   operating_hours TEXT NOT NULL DEFAULT '',
   frequency_info TEXT NOT NULL DEFAULT '',
+  first_service_time TEXT NOT NULL DEFAULT '07:00:00',
+  last_service_time TEXT NOT NULL DEFAULT '21:00:00',
+  service_interval_min INTEGER NOT NULL DEFAULT 60,
+  operating_days TEXT NOT NULL DEFAULT 'Daily',
+  is_sample_schedule INTEGER NOT NULL DEFAULT 1,
   fare_info TEXT NOT NULL DEFAULT '',
   verification_status TEXT NOT NULL DEFAULT 'needs_verification'
     CHECK (verification_status IN ('verified', 'partially_verified', 'needs_verification', 'unverified')),
@@ -423,6 +428,20 @@ def _ensure_sqlite_initialized(conn):
             cur.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         if "last_login_at" not in u_cols:
             cur.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT")
+
+        # Safe additive migrations for bus_routes service schedule metadata
+        cur.execute("PRAGMA table_info(bus_routes)")
+        br_cols = {r[1] for r in cur.fetchall()}
+        if "first_service_time" not in br_cols:
+            cur.execute("ALTER TABLE bus_routes ADD COLUMN first_service_time TEXT NOT NULL DEFAULT '07:00:00'")
+        if "last_service_time" not in br_cols:
+            cur.execute("ALTER TABLE bus_routes ADD COLUMN last_service_time TEXT NOT NULL DEFAULT '21:00:00'")
+        if "service_interval_min" not in br_cols:
+            cur.execute("ALTER TABLE bus_routes ADD COLUMN service_interval_min INTEGER NOT NULL DEFAULT 60")
+        if "operating_days" not in br_cols:
+            cur.execute("ALTER TABLE bus_routes ADD COLUMN operating_days TEXT NOT NULL DEFAULT 'Daily'")
+        if "is_sample_schedule" not in br_cols:
+            cur.execute("ALTER TABLE bus_routes ADD COLUMN is_sample_schedule INTEGER NOT NULL DEFAULT 1")
 
         # Safe additive migrations for bus_schedules timetable fields (bus_id, operating_days, is_active)
         cur.execute("PRAGMA table_info(bus_schedules)")

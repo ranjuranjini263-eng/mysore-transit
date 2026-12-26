@@ -128,12 +128,14 @@ function populateAdminDropdowns() {
     .map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`)
     .join("");
 
-  ["admin-seq-route", "admin-timing-route"].forEach((id) => {
+  ["admin-seq-route", "admin-timing-route", "gen-route"].forEach((id) => {
     const el = document.getElementById(id);
+    if (!el) return;
     const prev = el.value;
     el.innerHTML = routeOpts;
     if (prev && adminState.routes.some((r) => String(r.id) === prev)) el.value = prev;
   });
+  syncGeneratorDefaultsFromRoute();
   const busRoute = document.getElementById("admin-bus-route");
   const prevBR = busRoute.value;
   busRoute.innerHTML = `<option value="">-- Unassigned --</option>${routeOpts}`;
@@ -143,14 +145,64 @@ function populateAdminDropdowns() {
     const el = document.getElementById(id);
     el.innerHTML = stopOpts;
   });
-  const timingBus = document.getElementById("admin-timing-bus");
-  if (timingBus) {
+  ["admin-timing-bus", "gen-bus"].forEach((id) => {
+    const timingBus = document.getElementById(id);
+    if (!timingBus) return;
     const prevTB = timingBus.value;
     timingBus.innerHTML = '<option value="">-- Optional / Any Route Bus --</option>' +
       adminState.buses
         .map((b) => `<option value="${b.id}">${escapeHtml(b.bus_number)} (${escapeHtml(b.route_number || "Unassigned")})</option>`)
         .join("");
     if (prevTB && adminState.buses.some((b) => String(b.id) === prevTB)) timingBus.value = prevTB;
+  });
+}
+
+function syncGeneratorDefaultsFromRoute() {
+  const sel = document.getElementById("gen-route");
+  if (!sel) return;
+  const route = adminState.routes.find((r) => String(r.id) === String(sel.value));
+  if (!route) return;
+  const f = document.getElementById("gen-first");
+  const l = document.getElementById("gen-last");
+  const iv = document.getElementById("gen-interval");
+  const d = document.getElementById("gen-days");
+  if (f && route.first_service_time) f.value = String(route.first_service_time).slice(0, 5);
+  if (l && route.last_service_time) l.value = String(route.last_service_time).slice(0, 5);
+  if (iv && route.service_interval_min) iv.value = String(route.service_interval_min);
+  if (d && route.operating_days) d.value = route.operating_days;
+}
+
+async function generateAdminRouteSchedule(event) {
+  event.preventDefault();
+  const routeId = Number(document.getElementById("gen-route").value);
+  const firstTime = document.getElementById("gen-first").value;
+  const lastTime = document.getElementById("gen-last").value;
+  const intervalMin = Number(document.getElementById("gen-interval").value);
+  const operatingDays = document.getElementById("gen-days").value.trim() || "Daily";
+  const busId = document.getElementById("gen-bus").value || null;
+  const isSample = document.getElementById("gen-sample").value === "1";
+
+  if (!confirm(`Generate and replace scheduled trips for this route (${firstTime} to ${lastTime}, every ${intervalMin} min)?`)) return;
+
+  try {
+    const res = await apiRequest("/api/admin/timetables/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        route_id: routeId,
+        first_service_time: firstTime,
+        last_service_time: lastTime,
+        service_interval_min: intervalMin,
+        operating_days: operatingDays,
+        bus_id: busId,
+        is_sample_schedule: isSample,
+        publish: true,
+      }),
+    });
+    showAdminFeedback(res.message, "success");
+    document.getElementById("admin-timing-route").value = String(routeId);
+    await refreshAdminData();
+  } catch (err) {
+    showAdminFeedback(err.message, "error");
   }
 }
 
@@ -443,7 +495,7 @@ async function loadAdminTimings() {
         <tr>
           <td><strong>${escapeHtml(t.trip_label || "—")}</strong>${t.bus_number ? `<br/><small class="muted">${escapeHtml(t.bus_number)}</small>` : ""}</td>
           <td>${escapeHtml(t.stop_name)}</td>
-          <td>${escapeHtml(t.arrival_time)} / <strong>${escapeHtml(t.departure_time)}</strong></td>
+          <td>${escapeHtml(t.arrival_time_ampm || t.arrival_time)} / <strong>${escapeHtml(t.departure_time_ampm || t.departure_time)}</strong></td>
           <td>${escapeHtml(t.operating_days || "Daily")}</td>
           <td>${statusBadge}</td>
           <td class="table-actions">

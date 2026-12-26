@@ -42,7 +42,7 @@ REQUIRED_TABLES = [
 
 REQUIRED_COLUMNS = {
     "users": ["password_hash", "last_login_at"],
-    "bus_routes": ["verification_status", "verified_at", "verified_by"],
+    "bus_routes": ["verification_status", "verified_at", "verified_by", "first_service_time", "last_service_time", "service_interval_min", "operating_days", "is_sample_schedule"],
     "bus_schedules": ["bus_id", "operating_days", "is_active"],
 }
 
