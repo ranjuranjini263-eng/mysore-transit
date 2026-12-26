@@ -1,4 +1,4 @@
-# MYSURU TRANSIT — Smart Local Bus Assistant & Timetable System
+# MYSURU TRANSIT — Smart Local Bus Assistant & Information System
 
 Full-stack local public transportation system strictly covering **Mysuru City, Karnataka, India** and the five supported Mysuru bus routes: **119, 116, 62, 303, and 201 (Chamundi Betta / Chamundi Hill)**.
 

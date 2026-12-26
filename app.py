@@ -318,7 +318,7 @@ def get_system_info():
 
     return jsonify({
         "app_name": "MYSURU TRANSIT",
-        "subtitle": "Smart Local Bus Assistant & Timetable System",
+        "subtitle": "Smart Local Bus Assistant & Information System",
         "city": "Mysuru, Karnataka, India",
         "supported_routes": list(Config.SUPPORTED_ROUTE_NUMBERS),
         "db_engine": Config.DB_ENGINE,

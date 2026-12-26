@@ -5,7 +5,7 @@
 const I18N = {
   en: {
     brandTitle: "MYSURU TRANSIT",
-    brandSubtitle: "Smart Local Bus Assistant & Timetable System",
+    brandSubtitle: "Smart Local Bus Assistant & Information System",
     navHome: "Home",
     navAssistant: "Bus Assistant",
     navTimetable: "Timetable & ETA",
@@ -60,7 +60,7 @@ const I18N = {
   },
   kn: {
     brandTitle: "ಮೈಸೂರು ಟ್ರಾನ್ಸಿಟ್",
-    brandSubtitle: "ಸ್ಮಾರ್ಟ್ ಸ್ಥಳೀಯ ಬಸ್ ಸಹಾಯಕ ಮತ್ತು ವೇಳಾಪಟ್ಟಿ ವ್ಯವಸ್ಥೆ",
+    brandSubtitle: "ಸ್ಮಾರ್ಟ್ ಸ್ಥಳೀಯ ಬಸ್ ಸಹಾಯಕ ಮತ್ತು ಮಾಹಿತಿ ವ್ಯವಸ್ಥೆ",
     navHome: "ಮುಖಪುಟ",
     navAssistant: "ಬಸ್ ಸಹಾಯಕ",
     navTimetable: "ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ETA",
