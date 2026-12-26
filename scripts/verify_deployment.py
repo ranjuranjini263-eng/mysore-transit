@@ -46,6 +46,7 @@ REQUIRED_TABLES = [
 ]
 
 REQUIRED_COLUMNS = {
+    "users": ["password_hash", "last_login_at"],
     "buses": ["device_token_hash", "gps_device_id"],
     "bus_routes": ["verification_status", "verified_at", "verified_by"],
     "gps_locations": ["accuracy_m", "tracking_mode", "is_historical", "uploaded_by"],

@@ -194,6 +194,8 @@ function navigateTo(viewName) {
     initSuggestPage();
   } else if (viewName === "nearby") {
     loadNearbyStops();
+  } else if (viewName === "login") {
+    initUserAuthView();
   } else if (viewName === "admin" && typeof initAdminView === "function") {
     initAdminView();
   }
@@ -1803,10 +1805,169 @@ async function submitPassengerRouteInfo(event) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Passenger Login & Registration (strictly separate from Admin Login)
+// ---------------------------------------------------------------------------
+appState.currentUser = null;
+
+function switchUserAuthTab(tab) {
+  const isReg = tab === "register";
+  const loginTab = document.getElementById("auth-tab-login");
+  const regTab = document.getElementById("auth-tab-register");
+  const loginForm = document.getElementById("user-login-form");
+  const regForm = document.getElementById("user-register-form");
+  if (loginTab) loginTab.classList.toggle("active", !isReg);
+  if (regTab) regTab.classList.toggle("active", isReg);
+  if (loginForm) loginForm.classList.toggle("hidden", isReg);
+  if (regForm) regForm.classList.toggle("hidden", !isReg);
+  setStatusBox("user-login-error", "");
+  setStatusBox("user-register-error", "");
+}
+
+function updateUserNavButton(user) {
+  const btn = document.getElementById("nav-user-btn");
+  if (!btn) return;
+  if (user && user.name) {
+    const shortName = user.name.split(" ")[0];
+    btn.textContent = shortName;
+    btn.title = `Signed in as ${user.email}`;
+  } else {
+    btn.textContent = (typeof t === "function" ? t("navLogin") : "Login") || "Login";
+    btn.title = "Passenger Login / Register";
+  }
+}
+
+async function checkUserSession() {
+  try {
+    const res = await apiRequest("/api/auth/me");
+    appState.currentUser = res.authenticated ? res.user : null;
+    updateUserNavButton(appState.currentUser);
+    return appState.currentUser;
+  } catch (_e) {
+    appState.currentUser = null;
+    updateUserNavButton(null);
+    return null;
+  }
+}
+
+async function initUserAuthView() {
+  const user = await checkUserSession();
+  const authCard = document.getElementById("user-auth-card");
+  const accCard = document.getElementById("user-account-card");
+  if (!authCard || !accCard) return;
+  if (user) {
+    authCard.classList.add("hidden");
+    accCard.classList.remove("hidden");
+    document.getElementById("user-acc-name").textContent = user.name;
+    document.getElementById("user-acc-email").textContent = user.email;
+    document.getElementById("user-acc-lang").value = user.preferred_language || "en";
+    setStatusBox("user-acc-feedback", "");
+  } else {
+    authCard.classList.remove("hidden");
+    accCard.classList.add("hidden");
+    switchUserAuthTab(window.MT_INITIAL_AUTH_TAB || "login");
+  }
+}
+
+async function handleUserLogin(event) {
+  event.preventDefault();
+  setStatusBox("user-login-error", "");
+  const email = document.getElementById("user-login-email").value.trim();
+  const password = document.getElementById("user-login-password").value;
+  if (!email || !password) {
+    setStatusBox("user-login-error", "Please enter your email and password.", "error");
+    return;
+  }
+  try {
+    const res = await apiRequest("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    document.getElementById("user-login-password").value = "";
+    appState.currentUser = res.user;
+    updateUserNavButton(res.user);
+    if (res.user && res.user.preferred_language && typeof setLanguage === "function") {
+      setLanguage(res.user.preferred_language);
+    }
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", res.redirect_url || "/");
+    }
+    navigateTo("home");
+    showBanner(`Welcome back, ${res.user.name}!`, "success");
+  } catch (err) {
+    setStatusBox("user-login-error", err.message, "error");
+  }
+}
+
+async function handleUserRegister(event) {
+  event.preventDefault();
+  setStatusBox("user-register-error", "");
+  const name = document.getElementById("user-reg-name").value.trim();
+  const email = document.getElementById("user-reg-email").value.trim();
+  const password = document.getElementById("user-reg-password").value;
+  const confirm = document.getElementById("user-reg-confirm").value;
+  const preferred_language = document.getElementById("user-reg-lang").value;
+  if (!name || !email || !password) {
+    setStatusBox("user-register-error", "Please fill in all required fields.", "error");
+    return;
+  }
+  if (password !== confirm) {
+    setStatusBox("user-register-error", "Passwords do not match.", "error");
+    return;
+  }
+  try {
+    const res = await apiRequest("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ name, email, password, preferred_language }),
+    });
+    document.getElementById("user-register-form").reset();
+    appState.currentUser = res.user;
+    updateUserNavButton(res.user);
+    if (typeof setLanguage === "function") setLanguage(preferred_language);
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", res.redirect_url || "/");
+    }
+    navigateTo("home");
+    showBanner(`Welcome to Mysuru Transit, ${res.user.name}!`, "success");
+  } catch (err) {
+    setStatusBox("user-register-error", err.message, "error");
+  }
+}
+
+async function saveUserPreferences() {
+  const lang = document.getElementById("user-acc-lang").value;
+  try {
+    await apiRequest("/api/auth/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ preferred_language: lang }),
+    });
+    if (typeof setLanguage === "function") setLanguage(lang);
+    if (appState.currentUser) appState.currentUser.preferred_language = lang;
+    updateUserNavButton(appState.currentUser);
+    setStatusBox("user-acc-feedback", "Language preference saved.", "success");
+  } catch (err) {
+    setStatusBox("user-acc-feedback", err.message, "error");
+  }
+}
+
+async function handleUserLogout() {
+  try {
+    await apiRequest("/api/auth/logout", { method: "POST" });
+  } catch (_e) {}
+  appState.currentUser = null;
+  updateUserNavButton(null);
+  if (window.history && window.history.replaceState) {
+    window.history.replaceState(null, "", "/login");
+  }
+  await initUserAuthView();
+  showBanner("You have signed out.", "info");
+}
+
 // Initialize on load
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof setLanguage === "function") setLanguage(getCurrentLanguage());
   if (typeof loadGoogleMapsSdk === "function") loadGoogleMapsSdk();
+  checkUserSession();
   const initialView = window.MT_INITIAL_VIEW || "home";
   if (initialView && initialView !== "home" && typeof navigateTo === "function") {
     navigateTo(initialView);

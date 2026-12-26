@@ -679,6 +679,71 @@ class MysuruTransitTestCase(unittest.TestCase):
         self.client.post("/api/admin/logout")
         self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
 
+    def test_18_passenger_register_login_and_rbac_isolation(self):
+        # 1. /login and /register pages load cleanly
+        for path in ("/login", "/register"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("user-login-form", resp.get_data(as_text=True))
+            self.assertIn("user-register-form", resp.get_data(as_text=True))
+
+        # 2. Reject invalid email & short password
+        self.assertEqual(
+            self.client.post("/api/auth/register", json={"name": "Asha", "email": "bad-email", "password": "secret"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/api/auth/register", json={"name": "Asha", "email": "asha@example.com", "password": "123"}).status_code,
+            400,
+        )
+
+        # 3. Register valid passenger account
+        reg = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "Asha Mysuru",
+                "email": "asha@example.com",
+                "password": "mysuru-password",
+                "preferred_language": "en",
+            },
+        )
+        self.assertEqual(reg.status_code, 201)
+        self.assertEqual(reg.get_json()["role"], "passenger")
+        self.assertEqual(reg.get_json()["redirect_url"], "/")
+
+        # Duplicate email rejected (409)
+        dup = self.client.post(
+            "/api/auth/register",
+            json={"name": "Asha 2", "email": "ASHA@example.com", "password": "mysuru-password"},
+        )
+        self.assertEqual(dup.status_code, 409)
+
+        # 4. Passenger session CANNOT access Bus Admin Dashboard or admin APIs
+        self.assertEqual(self.client.get("/admin/dashboard", follow_redirects=False).status_code, 302)
+        self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/submissions").status_code, 401)
+
+        # 5. Passenger updates preferred language and submits route update with auto-filled user info
+        pref = self.client.put("/api/auth/preferences", json={"preferred_language": "kn"})
+        self.assertEqual(pref.status_code, 200)
+        self.assertEqual(pref.get_json()["preferred_language"], "kn")
+
+        me = self.client.get("/api/auth/me").get_json()
+        self.assertTrue(me["authenticated"])
+        self.assertEqual(me["user"]["preferred_language"], "kn")
+
+        # 6. Logout & re-login (wrong password 401, right password 200)
+        self.assertEqual(self.client.post("/api/auth/logout").status_code, 200)
+        self.assertFalse(self.client.get("/api/auth/me").get_json()["authenticated"])
+        self.assertEqual(
+            self.client.post("/api/auth/login", json={"email": "asha@example.com", "password": "wrong"}).status_code,
+            401,
+        )
+        ok = self.client.post("/api/auth/login", json={"email": "asha@example.com", "password": "mysuru-password"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.get_json()["role"], "passenger")
+        self.client.post("/api/auth/logout")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

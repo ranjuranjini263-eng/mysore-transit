@@ -792,6 +792,7 @@ async function loadAdminOverview() {
       <div class="stat-card"><span class="stat-label">Bus Stops (Verified)</span><span class="stat-value">${d.stops_total} (${d.stops_verified})</span></div>
       <div class="stat-card"><span class="stat-label">Scheduled Timings</span><span class="stat-value">${d.schedules_total}</span></div>
       <div class="stat-card"><span class="stat-label">Registered Buses</span><span class="stat-value">${d.buses_active} / ${d.buses_total}</span></div>
+      <div class="stat-card"><span class="stat-label">Registered Users</span><span class="stat-value">${d.users_total ?? 0}</span></div>
       <div class="stat-card"><span class="stat-label">Live GPS Status</span><span class="stat-value"><span class="badge badge-${escapeHtml(d.gps_overall_status)}">${escapeHtml(d.gps_overall_status)}</span></span></div>
       <div class="stat-card"><span class="stat-label">Pending Submissions</span><span class="stat-value">${d.submissions_pending}</span></div>
     `;

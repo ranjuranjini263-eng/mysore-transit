@@ -29,8 +29,10 @@ CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   email TEXT UNIQUE,
+  password_hash TEXT,
   preferred_language TEXT NOT NULL DEFAULT 'en' CHECK (preferred_language IN ('en', 'kn')),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_login_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS admin_users (
@@ -410,6 +412,14 @@ def _ensure_sqlite_initialized(conn):
                 """
             )
             conn.execute("PRAGMA foreign_keys = ON")
+
+        # Safe additive migrations for users passenger authentication
+        cur.execute("PRAGMA table_info(users)")
+        u_cols = {r[1] for r in cur.fetchall()}
+        if "password_hash" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "last_login_at" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT")
 
         # Safe additive migrations for accuracy_m, tracking_mode, simulated_gps_locations, route_coordinates
         cur.execute("PRAGMA table_info(gps_locations)")

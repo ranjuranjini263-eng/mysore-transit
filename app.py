@@ -275,6 +275,31 @@ def index():
         google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
         google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
         initial_view="home",
+        initial_auth_tab="login",
+    )
+
+
+@app.route("/login")
+def user_login_page():
+    """Dedicated Passenger Login & Registration page."""
+    return render_template(
+        "index.html",
+        google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
+        google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
+        initial_view="login",
+        initial_auth_tab="login",
+    )
+
+
+@app.route("/register")
+def user_register_page():
+    """Dedicated Passenger Registration page."""
+    return render_template(
+        "index.html",
+        google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
+        google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
+        initial_view="login",
+        initial_auth_tab="register",
     )
 
 
@@ -286,6 +311,7 @@ def admin_login_page():
         google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
         google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
         initial_view="admin",
+        initial_auth_tab="login",
     )
 
 
@@ -306,6 +332,7 @@ def admin_dashboard_page():
         google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
         google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
         initial_view="admin",
+        initial_auth_tab="login",
     )
 
 
@@ -1342,6 +1369,158 @@ def ingest_gps_bulk():
 
 
 # ---------------------------------------------------------------------------
+# Passenger User Authentication (strictly separate from Admin RBAC)
+# ---------------------------------------------------------------------------
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def user_register():
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+
+    name = (data.get("name") or "").strip()[:120]
+    email = (data.get("email") or "").strip().lower()[:160]
+    password = data.get("password") or ""
+    preferred_language = (data.get("preferred_language") or "en").strip().lower()
+    if preferred_language not in ("en", "kn"):
+        preferred_language = "en"
+
+    if len(name) < 2:
+        return jsonify({"error": "Please enter your full name (at least 2 characters)."}), 400
+    if not email or not EMAIL_PATTERN.match(email):
+        return jsonify({"error": "Please enter a valid email address."}), 400
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters long."}), 400
+
+    existing = query_one("SELECT id FROM users WHERE email = %s", (email,))
+    if existing:
+        return jsonify({"error": "An account with this email already exists. Please sign in instead."}), 409
+
+    pw_hash = generate_password_hash(password, method="pbkdf2:sha256")
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        new_id, _ = execute_write(
+            "INSERT INTO users (name, email, password_hash, preferred_language, last_login_at) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (name, email, pw_hash, preferred_language, now_str),
+        )
+    except DuplicateRecordError:
+        return jsonify({"error": "An account with this email already exists."}), 409
+
+    # Note: NEVER sets session["admin_id"] — passengers strictly stay role="passenger"
+    session["user_id"] = new_id
+    session["user_name"] = name
+    session["user_email"] = email
+    session["user_role"] = "passenger"
+    session["user_lang"] = preferred_language
+
+    return jsonify({
+        "message": "Account created successfully.",
+        "redirect_url": "/",
+        "role": "passenger",
+        "user": {
+            "id": new_id,
+            "name": name,
+            "email": email,
+            "preferred_language": preferred_language,
+            "role": "passenger",
+        },
+    }), 201
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def user_login():
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+
+    email = (data.get("email") or "").strip().lower()[:160]
+    password = data.get("password") or ""
+    if not email or not password:
+        return jsonify({"error": "Email and password are required."}), 400
+
+    user = query_one(
+        "SELECT id, name, email, password_hash, preferred_language FROM users WHERE email = %s",
+        (email,),
+    )
+    if not user or not user.get("password_hash") or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid email or password."}), 401
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    execute_write("UPDATE users SET last_login_at = %s WHERE id = %s", (now_str, user["id"]))
+
+    # Passenger session only — never grants admin privileges
+    session["user_id"] = user["id"]
+    session["user_name"] = user["name"]
+    session["user_email"] = user["email"]
+    session["user_role"] = "passenger"
+    session["user_lang"] = user.get("preferred_language") or "en"
+
+    return jsonify({
+        "message": "Sign in successful.",
+        "redirect_url": "/",
+        "role": "passenger",
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "preferred_language": session["user_lang"],
+            "role": "passenger",
+        },
+    })
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def user_logout():
+    for key in ("user_id", "user_name", "user_email", "user_role", "user_lang"):
+        session.pop(key, None)
+    return jsonify({"message": "Signed out successfully."})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def user_me():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"authenticated": False})
+    user = query_one("SELECT id, name, email, preferred_language, created_at FROM users WHERE id = %s", (uid,))
+    if not user:
+        for key in ("user_id", "user_name", "user_email", "user_role", "user_lang"):
+            session.pop(key, None)
+        return jsonify({"authenticated": False})
+    return jsonify({
+        "authenticated": True,
+        "role": "passenger",
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "preferred_language": user.get("preferred_language") or "en",
+            "created_at": user.get("created_at"),
+            "role": "passenger",
+        },
+    })
+
+
+@app.route("/api/auth/preferences", methods=["PUT"])
+def user_update_preferences():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"error": "Passenger sign in required."}), 401
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+    lang = (data.get("preferred_language") or "en").strip().lower()
+    if lang not in ("en", "kn"):
+        return jsonify({"error": "preferred_language must be 'en' or 'kn'."}), 400
+    execute_write("UPDATE users SET preferred_language = %s WHERE id = %s", (lang, uid))
+    session["user_lang"] = lang
+    return jsonify({"message": "Preferences saved.", "preferred_language": lang})
+
+
+# ---------------------------------------------------------------------------
 # Admin Authentication & Role-Based Access Control (RBAC)
 # ---------------------------------------------------------------------------
 
@@ -1428,6 +1607,7 @@ def admin_overview():
     sched_tot = query_one("SELECT COUNT(*) AS cnt FROM bus_schedules")
     buses_tot = query_one("SELECT COUNT(*) AS cnt FROM buses")
     buses_act = query_one("SELECT COUNT(*) AS cnt FROM buses WHERE is_active = 1")
+    users_tot = query_one("SELECT COUNT(*) AS cnt FROM users")
     gps_hist_tot = query_one("SELECT COUNT(*) AS cnt FROM gps_locations")
     sim_tot = query_one("SELECT COUNT(*) AS cnt FROM simulated_gps_locations")
 
@@ -1451,6 +1631,7 @@ def admin_overview():
         "schedules_total": sched_tot["cnt"] if sched_tot else 0,
         "buses_total": buses_tot["cnt"] if buses_tot else 0,
         "buses_active": buses_act["cnt"] if buses_act else 0,
+        "users_total": users_tot["cnt"] if users_tot else 0,
         "gps_overall_status": tracking["overall_status"],
         "gps_active_buses": tracking["active_buses"],
         "gps_stale_buses": tracking["stale_buses"],
@@ -1488,8 +1669,10 @@ def create_route_submission():
     if len(details) < 5:
         return jsonify({"error": "Please provide details (at least 5 characters)."}), 400
 
-    submitter_name = (data.get("submitter_name") or "Anonymous Passenger").strip()[:120] or "Anonymous Passenger"
-    submitter_contact = (data.get("submitter_contact") or "").strip()[:120]
+    default_name = session.get("user_name") or "Anonymous Passenger"
+    default_contact = session.get("user_email") or ""
+    submitter_name = (data.get("submitter_name") or default_name).strip()[:120] or default_name
+    submitter_contact = (data.get("submitter_contact") or default_contact).strip()[:120]
     stop_name = (data.get("stop_name") or "").strip()[:150]
 
     new_id, _ = execute_write(

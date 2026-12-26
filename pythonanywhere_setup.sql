@@ -30,13 +30,15 @@ DROP TABLE IF EXISTS admin_users;
 DROP TABLE IF EXISTS users;
 SET FOREIGN_KEY_CHECKS = 1;
 
--- 1. Registered passenger users (optional profile / saved preferences)
+-- 1. Registered passenger users (account auth + saved preferences)
 CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(160) NULL UNIQUE,
+  password_hash VARCHAR(255) NULL,
   preferred_language ENUM('en', 'kn') NOT NULL DEFAULT 'en',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_login_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2. Administrators with role-based access control
