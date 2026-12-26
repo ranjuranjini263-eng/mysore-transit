@@ -614,13 +614,19 @@ class MysuruTransitTestCase(unittest.TestCase):
         self.assertEqual(created - dropped, set())
 
     def test_17_bus_admin_overview_redirect_and_submissions(self):
-        # 1. Confirm ZERO Theatre Admin references on / or /admin
+        # 1. Confirm ZERO Theatre Admin references on / or /admin,
+        #    and Admin Login is completely hidden from public passenger pages (/, /login)
         for path in ("/", "/admin"):
             resp = self.client.get(path)
             self.assertEqual(resp.status_code, 200)
             body = resp.get_data(as_text=True).lower()
             self.assertNotIn("theatre", body)
             self.assertNotIn("theater", body)
+        for pub_path in ("/", "/login", "/register"):
+            pub_html = self.client.get(pub_path).get_data(as_text=True)
+            self.assertNotIn("Admin Login", pub_html)
+            self.assertNotIn("admin-login-form", pub_html)
+            self.assertNotIn("static/js/admin.js", pub_html)
 
         # 2. Unauthenticated user cannot access /admin/dashboard or /api/admin/overview
         unauth_dash = self.client.get("/admin/dashboard", follow_redirects=False)
