@@ -194,7 +194,7 @@ function renderAdminRoutes() {
         <td><strong>${escapeHtml(r.route_number)}</strong></td>
         <td>${escapeHtml(r.start_point)} &rarr; ${escapeHtml(r.destination)}</td>
         <td>${escapeHtml(r.direction)}</td>
-        <td>${verificationBadge(r.verification_status)}</td>
+        <td>${r.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-unavailable">Inactive</span>'}</td>
         <td class="table-actions">
           <button type="button" class="btn btn-sm btn-ghost" onclick="editAdminRoute(${r.id})">Edit</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminRoute(${r.id})">Delete</button>
@@ -277,8 +277,8 @@ function renderAdminStops() {
         (s) => `
       <tr>
         <td><strong>${escapeHtml(s.name)}</strong>${s.name_kn ? `<br/><small class="muted">${escapeHtml(s.name_kn)}</small>` : ""}</td>
-        <td>${s.latitude !== null ? `${s.latitude.toFixed(4)}, ${s.longitude.toFixed(4)}` : "Unverified"}</td>
-        <td>${verificationBadge(s.verification_status)}</td>
+        <td>${s.latitude !== null ? `${s.latitude.toFixed(4)}, ${s.longitude.toFixed(4)}` : "—"}</td>
+        <td><span class="badge badge-active">Mapped</span></td>
         <td class="table-actions">
           <button type="button" class="btn btn-sm btn-ghost" onclick="editAdminStop(${s.id})">Edit</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminStop(${s.id})">Delete</button>
@@ -469,7 +469,7 @@ async function loadAdminTimings() {
         <td>${escapeHtml(t.stop_name)}</td>
         <td>${escapeHtml(t.arrival_time)}</td>
         <td><strong>${escapeHtml(t.departure_time)}</strong></td>
-        <td>${verificationBadge(t.verification_status)}</td>
+        <td><span class="badge badge-active">Active</span></td>
         <td class="table-actions">
           <button type="button" class="btn btn-sm btn-ghost" onclick="editAdminTiming(${t.id})">Edit</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminTiming(${t.id})">Delete</button>
@@ -787,9 +787,7 @@ async function loadAdminOverview() {
     const d = await apiRequest("/api/admin/overview");
     statsEl.innerHTML = `
       <div class="stat-card"><span class="stat-label">Active Routes</span><span class="stat-value">${d.routes_active} / ${d.routes_total}</span></div>
-      <div class="stat-card"><span class="stat-label">Verified Routes</span><span class="stat-value">${d.routes_verified}</span></div>
-      <div class="stat-card"><span class="stat-label">Partially Verified</span><span class="stat-value">${d.routes_partially_verified}</span></div>
-      <div class="stat-card"><span class="stat-label">Bus Stops (Verified)</span><span class="stat-value">${d.stops_total} (${d.stops_verified})</span></div>
+      <div class="stat-card"><span class="stat-label">Bus Stops</span><span class="stat-value">${d.stops_total}</span></div>
       <div class="stat-card"><span class="stat-label">Scheduled Timings</span><span class="stat-value">${d.schedules_total}</span></div>
       <div class="stat-card"><span class="stat-label">Registered Buses</span><span class="stat-value">${d.buses_active} / ${d.buses_total}</span></div>
       <div class="stat-card"><span class="stat-label">Registered Users</span><span class="stat-value">${d.users_total ?? 0}</span></div>
@@ -814,7 +812,7 @@ async function loadAdminOverview() {
             <td>${r.stop_count}</td>
             <td>${r.schedule_count}</td>
             <td>${r.bus_count}</td>
-            <td>${verificationBadge(r.verification_status)}</td>
+            <td>${r.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-unavailable">Inactive</span>'}</td>
             <td><button type="button" class="btn btn-sm btn-ghost" onclick="switchAdminTab('routes'); editAdminRoute(${r.id});">Manage</button></td>
           </tr>`
         )

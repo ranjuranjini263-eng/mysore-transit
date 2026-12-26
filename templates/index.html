@@ -431,8 +431,8 @@
         <div class="card">
           <h3>Project Scope</h3>
           <p>MYSURU TRANSIT is strictly dedicated to local public city bus transit in <strong>Mysuru, Karnataka</strong>. No unrelated Bangalore or statewide bus data is included.</p>
-          <p>Initial supported routes: <strong>119, 116, 62, 303, and 201</strong>.</p>
-          <p class="muted">Note on Route 201: Existing v1 records mapped Route 201 to Infosys Campus Gate (Hebbal). Because KSRTC Mysuru standard Route 201 runs CBS &harr; Chamundi Hills (while AC Volvo V-201L links Chamundi Hills / Infosys / L&amp;T), existing Route 201 is preserved and flagged <em>Needs Verification</em> for administrator review.</p>
+          <p>Initial supported routes: <strong>119, 116, 62, 303, and 201 (Chamundi Betta / Chamundi Hill)</strong>.</p>
+          <p class="muted">Note: Standard KSRTC Mysuru Route 201 serves CBS &harr; Chamundi Betta (Chamundi Hill), distinct from AC Volvo V-201L.</p>
         </div>
 
         <div class="card">
@@ -1175,9 +1175,9 @@
   </script>
   <script src="{{ url_for('static', filename='js/maps.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='js/i18n.js') }}?v=4"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=21"></script>
   {% if initial_view == 'admin' %}
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=7"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=8"></script>
   {% endif %}
 </body>
 </html>

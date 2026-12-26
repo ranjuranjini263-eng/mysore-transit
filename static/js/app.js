@@ -49,15 +49,8 @@ function escapeHtml(text) {
     .replace(/'/g, "&#39;");
 }
 
-function verificationBadge(status) {
-  const map = {
-    verified: ["badge-verified", "Verified"],
-    partially_verified: ["badge-partially_verified", "Partially Verified"],
-    needs_verification: ["badge-needs_verification", "Needs Verification"],
-    unverified: ["badge-unverified", "Data not yet verified"],
-  };
-  const [cls, label] = map[status] || map.needs_verification;
-  return `<span class="badge ${cls}">${label}</span>`;
+function verificationBadge(_status) {
+  return "";
 }
 
 function showBanner(message, type = "info") {
@@ -267,8 +260,7 @@ async function loadHomeSummary() {
         <button type="button" class="route-mini-card" onclick="openRouteById(${r.id})">
           <span class="route-num-badge">Route ${escapeHtml(r.route_number)}</span>
           <strong>${r.route_number === "201" ? "Chamundi Betta / Chamundi Hill" : `${escapeHtml(r.start_point)} &harr; ${escapeHtml(r.destination)}`}</strong>
-          <div class="muted" style="font-size:0.78rem;margin-bottom:5px;">${r.route_number === "201" ? `${escapeHtml(r.start_point)} &harr; ${escapeHtml(r.destination)}` : "Mysuru City"}</div>
-          <div>${verificationBadge(r.verification_status)}</div>
+          <div class="muted" style="font-size:0.78rem;">${r.route_number === "201" ? `${escapeHtml(r.start_point)} &harr; ${escapeHtml(r.destination)}` : "Mysuru City"}</div>
         </button>`
       )
       .join("");
@@ -1428,12 +1420,10 @@ async function loadRouteDetail(routeId) {
     `;
 
     const vbox = document.getElementById("route-verification-box");
-    const vType = route.verification_status === "verified" ? "success" : route.verification_status === "partially_verified" ? "info" : "warning";
-    const auditInfo = route.verified_at ? ` &bull; <strong>Reviewed:</strong> ${escapeHtml(String(route.verified_at).slice(0, 10))}${route.verified_by ? ` (${escapeHtml(route.verified_by)})` : ""}` : "";
     setStatusBox(
       "route-verification-box",
-      `${verificationBadge(route.verification_status)} <strong>Operating Hours:</strong> ${escapeHtml(route.operating_hours)}${auditInfo} &bull; <strong>Note:</strong> ${escapeHtml(route.source_note || "Data not yet verified")}`,
-      vType,
+      `<strong>Operating Hours:</strong> ${escapeHtml(route.operating_hours || "Data not yet available")}${route.source_note ? ` &bull; <strong>Route Info:</strong> ${escapeHtml(route.source_note)}` : ""}`,
+      "info",
       true
     );
 
@@ -1508,7 +1498,7 @@ async function selectRouteStop(stopId) {
 
   if (entry) {
     titleEl.textContent = entry.stop.name;
-    facEl.innerHTML = `${verificationBadge(entry.stop.verification_status)} Facilities: ${escapeHtml(entry.stop.facilities)}`;
+    facEl.textContent = `Facilities: ${entry.stop.facilities || "Not listed"}`;
     entry.marker.openPopup();
   }
 
@@ -1635,7 +1625,7 @@ async function handleSuggestSubmit(event) {
     const deps = data.next_departures || [];
     const depHtml = deps.length
       ? deps.map((d) => `<span class="chip">${escapeHtml(d.departure_time)}</span>`).join("")
-      : '<span class="badge badge-needs_verification">Scheduled departures: Data not yet verified</span>';
+      : '<span class="muted" style="font-size:0.86rem;">Scheduled departures not listed for this route yet.</span>';
 
     const stops = data.stops || [];
     document.getElementById("suggest-journey-details").innerHTML = `
@@ -1709,7 +1699,6 @@ async function handleManualStopSelect() {
     <div class="nearby-card">
       <div class="nearby-card-top">
         <strong>${escapeHtml(stop.name)}</strong>
-        ${verificationBadge(stop.verification_status)}
       </div>
       <p class="muted">${stop.latitude !== null ? `${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}` : "Coordinates unverified"}</p>
       <p><strong>Facilities:</strong> ${escapeHtml(stop.facilities)}</p>
