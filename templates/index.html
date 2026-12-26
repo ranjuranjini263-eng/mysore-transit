@@ -10,7 +10,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=10" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=11" />
 </head>
 <body>
   <header class="app-header">
@@ -117,7 +117,7 @@
 
         <button class="feature-card" onclick="navigateTo('nearby')">
           <strong data-i18n="cardNearbyTitle">Nearby Bus Stops</strong>
-          <span data-i18n="cardNearbyDesc">Locate nearby verified stops using browser GPS or choose manually if location is denied.</span>
+          <span data-i18n="cardNearbyDesc">Locate nearby bus stops using your current location or choose manually.</span>
         </button>
       </div>
     </section>
@@ -129,7 +129,10 @@
           <h2 id="assistant-heading" data-i18n="assistantTitle">Intelligent Bus Assistant</h2>
           <p class="muted" data-i18n="assistantSubtitle">Database-backed natural language assistant for Mysuru routes 119, 116, 62, 303 &amp; 201 (English &amp; Kannada).</p>
         </div>
-        <button type="button" class="btn btn-ghost" onclick="shareLocationWithAssistant()" data-i18n="btnShareLocation">Use My Location</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="assistant-tts-toggle" class="btn btn-sm btn-ghost" onclick="toggleVoiceReadout()" title="Read assistant answers aloud">🔊 Voice Off</button>
+          <button type="button" class="btn btn-ghost" onclick="shareLocationWithAssistant()" data-i18n="btnShareLocation">Use My Location</button>
+        </div>
       </div>
 
       <div class="split-layout assistant-layout">
@@ -137,12 +140,12 @@
           <div class="starter-prompts" id="assistant-prompts">
             <span class="muted small-label" data-i18n="tryAsking">Suggested questions:</span>
             <div class="prompt-chips">
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">When is the next bus on route 303?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">All routes</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Tell me about route 201</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Kuvempunagar to Chamundi Hill</button>
               <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What time does Route 119 reach Akashvani?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">How long from CBS to KRS Dam?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What is the last bus service on route 201?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What are the intermediate stops on route 116?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Fare, passes &amp; Shakti scheme</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Tourist places in Mysuru by bus</button>
             </div>
           </div>
 
@@ -161,10 +164,12 @@
               type="text"
               autocomplete="off"
               data-i18n-placeholder="assistantPlaceholder"
-              placeholder="Ask about a Mysuru route, stop, or journey..."
+              placeholder="Ask or speak about a Mysuru bus route, timetable, or fare..."
             />
+            <button type="button" id="assistant-voice-btn" class="btn btn-secondary voice-btn" onclick="toggleVoiceInput()" title="Speak your question (English or Kannada)" aria-label="Voice input">🎤 Speak</button>
             <button type="submit" class="btn btn-primary" data-i18n="btnSend">Ask</button>
           </form>
+          <div id="assistant-voice-status" class="muted" style="font-size:0.78rem;margin-top:6px;min-height:1em;"></div>
         </div>
 
         <div class="card map-card">
@@ -180,13 +185,13 @@
       <div class="page-head">
         <div>
           <h2 id="timetable-heading" data-i18n="timetableTitle">Bus Timetable &amp; Scheduled ETA</h2>
-          <p class="muted" data-i18n="timetableSubtitle">All arrival times, waiting times, and durations are calculated strictly from stored bus timetables &mdash; NOT live GPS.</p>
+          <p class="muted" data-i18n="timetableSubtitle">All arrival times, waiting times, and durations are calculated from published daily bus schedules (7:00 AM – 9:00 PM).</p>
         </div>
         <span class="badge badge-partially_verified" id="tt-clock-badge">Scheduled &bull; IST</span>
       </div>
 
       <div class="status-box info" style="margin-bottom:14px;">
-        <strong>Scheduled Timetable Only:</strong> This application does not use live GPS tracking. Times shown below come strictly from published database schedules and may vary slightly with traffic conditions.
+        <strong>Scheduled Bus Timetables:</strong> Times shown below are calculated from stored route schedules and may vary slightly with city traffic conditions.
       </div>
 
       <!-- Journey ETA Calculator -->
@@ -409,12 +414,12 @@
 
         <div class="card">
           <h3>Scheduled Timetable &amp; ETA Policy</h3>
-          <p>MYSURU TRANSIT provides transparent, database-backed bus schedules without fake live GPS tracking:</p>
+          <p>MYSURU TRANSIT provides reliable, database-backed city bus information across five Mysuru routes:</p>
           <ul>
-            <li><strong>No Simulated Live Locations:</strong> Live GPS tracking has been removed because no authorised live GPS hardware feed is connected.</li>
-            <li><strong>Scheduled Timetables:</strong> Every arrival time, departure time, waiting time, and journey duration is calculated strictly from stored database schedules.</li>
-            <li><strong>Maps Preserved:</strong> Stop coordinates are kept solely to display route maps, journey paths, and nearby bus stops.</li>
-            <li><strong>Admin Review:</strong> Administrators verify and publish schedules before they appear to passengers.</li>
+            <li><strong>Scheduled Timetables:</strong> Arrival times, departure times, waiting times, and journey durations are calculated from stored route schedules (7:00 AM – 9:00 PM).</li>
+            <li><strong>Interactive Route Maps:</strong> Stop coordinates display complete road routes, journey paths, and nearby bus stops.</li>
+            <li><strong>Smart Bus Assistant:</strong> Ask by text or voice in English and Kannada for routes, connections, schedules, fares, and tourist spots.</li>
+            <li><strong>Admin Review:</strong> Administrators manage routes, schedules, and user-submitted updates.</li>
           </ul>
         </div>
 
@@ -1116,8 +1121,8 @@
     };
   </script>
   <script src="{{ url_for('static', filename='js/maps.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=6"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=24"></script>
+  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=7"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=25"></script>
   {% if initial_view == 'admin' %}
   <script src="{{ url_for('static', filename='js/admin.js') }}?v=11"></script>
   {% endif %}

@@ -214,8 +214,8 @@ async function loadHomeSummary() {
     if (schedEl) schedEl.textContent = tt.total_trips ?? 0;
     if (ttText) {
       ttText.textContent = tt.total_trips > 0
-        ? `Scheduled Timetable & ETA active (${tt.total_trips} published trip(s) across ${tt.routes_with_timetables} route(s)). No live GPS.`
-        : "Scheduled Timetable & ETA mode (no live GPS). Administrators can publish schedules in Bus Admin Dashboard.";
+        ? `Daily scheduled timetables active (${tt.total_trips} trips across ${tt.routes_with_timetables} routes, 7:00 AM – 9:00 PM).`
+        : "Daily scheduled timetables available across all 5 Mysuru routes.";
     }
 
     const grid = document.getElementById("home-routes-grid");
@@ -323,12 +323,130 @@ function appendChatMessage(sender, text, meta = "", extraHtml = "") {
   const wrap = document.getElementById("assistant-messages");
   const div = document.createElement("div");
   div.className = `chat-msg ${sender}`;
+  const listenBtn = sender === "bot"
+    ? `<button type="button" class="listen-chip" onclick="speakText(this.closest('.chat-msg').querySelector('.msg-body').textContent)" title="Listen">🔊 Listen</button>`
+    : "";
   div.innerHTML =
-    (meta ? `<div class="msg-meta">${escapeHtml(meta)}</div>` : "") +
+    (meta || listenBtn
+      ? `<div class="msg-meta" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>${escapeHtml(meta)}</span>${listenBtn}</div>`
+      : "") +
     `<div class="msg-body">${escapeHtml(text)}</div>` +
     (extraHtml || "");
   wrap.appendChild(div);
   wrap.scrollTop = wrap.scrollHeight;
+  if (sender === "bot" && voiceState.autoSpeak) {
+    speakText(text);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voice Input (Speech-to-Text) & Voice Readout (Text-to-Speech)
+// ---------------------------------------------------------------------------
+const voiceState = {
+  recognition: null,
+  listening: false,
+  autoSpeak: false,
+};
+
+function setVoiceStatus(msg) {
+  const el = document.getElementById("assistant-voice-status");
+  if (el) el.textContent = msg || "";
+}
+
+function toggleVoiceReadout() {
+  voiceState.autoSpeak = !voiceState.autoSpeak;
+  const btn = document.getElementById("assistant-tts-toggle");
+  if (btn) {
+    btn.textContent = voiceState.autoSpeak ? "🔊 Voice On" : "🔊 Voice Off";
+    btn.classList.toggle("active", voiceState.autoSpeak);
+  }
+  if (!voiceState.autoSpeak && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speakText(rawText) {
+  if (!("speechSynthesis" in window) || !rawText) return;
+  try {
+    window.speechSynthesis.cancel();
+    const cleaned = String(rawText)
+      .replace(/[•→↔|[\]]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const utter = new SpeechSynthesisUtterance(cleaned);
+    const isKn = /[\u0c80-\u0cff]/.test(cleaned) || getCurrentLanguage() === "kn";
+    utter.lang = isKn ? "kn-IN" : "en-IN";
+    utter.rate = 1.0;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(isKn ? "kn" : "en-in"))
+      || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(isKn ? "kn" : "en"));
+    if (match) utter.voice = match;
+    window.speechSynthesis.speak(utter);
+  } catch (_e) {}
+}
+
+function toggleVoiceInput() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = document.getElementById("assistant-voice-btn");
+  if (!SpeechRec) {
+    setVoiceStatus("Voice input is not supported in this browser. Please use Chrome or Edge.");
+    return;
+  }
+  if (voiceState.listening && voiceState.recognition) {
+    voiceState.recognition.stop();
+    return;
+  }
+  const rec = new SpeechRec();
+  rec.lang = getCurrentLanguage() === "kn" ? "kn-IN" : "en-IN";
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.continuous = false;
+  voiceState.recognition = rec;
+
+  let finalTranscript = "";
+  rec.onstart = () => {
+    voiceState.listening = true;
+    if (btn) {
+      btn.textContent = "⏹ Listening...";
+      btn.classList.add("listening");
+    }
+    setVoiceStatus(getCurrentLanguage() === "kn" ? "ಕೇಳುತ್ತಿದ್ದೇನೆ... ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಹೇಳಿ." : "Listening... speak your bus question now.");
+  };
+  rec.onresult = (event) => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const txt = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalTranscript += txt + " ";
+      else interim += txt;
+    }
+    const input = document.getElementById("assistant-input");
+    if (input) input.value = (finalTranscript || interim).trim();
+  };
+  rec.onerror = (event) => {
+    const code = event.error || "error";
+    if (code === "not-allowed") setVoiceStatus("Microphone permission denied. Allow microphone access in browser settings.");
+    else if (code === "no-speech") setVoiceStatus("No speech detected. Tap Speak and try again.");
+    else setVoiceStatus("Voice error: " + code);
+  };
+  rec.onend = () => {
+    voiceState.listening = false;
+    if (btn) {
+      btn.textContent = "🎤 Speak";
+      btn.classList.remove("listening");
+    }
+    const q = finalTranscript.trim();
+    if (q) {
+      setVoiceStatus("Heard: \"" + q + "\"");
+      sendAssistantQuery(q);
+      const input = document.getElementById("assistant-input");
+      if (input) input.value = "";
+    }
+  };
+  try {
+    rec.start();
+  } catch (err) {
+    setVoiceStatus("Could not start microphone: " + err.message);
+  }
 }
 
 function askSuggestedPrompt(btn) {
@@ -404,7 +522,7 @@ async function sendAssistantQuery(message) {
       } else if (pts.length === 1) {
         mapObj.map.setView(pts[0], 15);
       }
-      if (cap) cap.textContent = `Showing ${pts.length} mapped stop(s). All times are scheduled timetables (not live GPS).`;
+      if (cap) cap.textContent = `Showing ${pts.length} mapped stop(s) along the Mysuru route.`;
     } else if (cap) {
       cap.textContent = "Ask about a route, journey, or stop to display it on the map.";
     }

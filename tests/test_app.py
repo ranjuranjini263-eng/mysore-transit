@@ -165,27 +165,44 @@ class MysuruTransitTimetableTestCase(unittest.TestCase):
         self.assertEqual(eta["service_status"], "no_schedule_recorded")
 
     def test_06_assistant_timetable_queries_en_and_kn(self):
+        # Voice input & readout controls exist on assistant page
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn("assistant-voice-btn", html)
+        self.assertIn("assistant-tts-toggle", html)
+        self.assertNotIn("NOT live GPS", html)
+        self.assertNotIn("NOT Live GPS", html)
+
         cases = [
             ("When will the next bus arrive on route 303?", "timetable"),
             ("What time does the bus reach Akashvani?", "timetable"),
             ("How long from CBS to KRS Dam?", "journey"),
             ("Which buses operate on route 303?", "fleet"),
-            ("Is live GPS available for bus 201?", "timetable"),
+            ("Tell me about route 201", "route_info"),
+            ("Kuvempunagar to Chamundi Hill", "journey"),
+            ("Fare and Shakti scheme info", "faq"),
+            ("Bus passes in Mysuru", "faq"),
+            ("Tourist places in Mysuru by bus", "faq"),
+            ("CBS platform numbers", "faq"),
+            ("Hello", "greeting"),
             ("ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?", "timetable"),
         ]
         for q, expected_intent in cases:
             res = self.client.post("/api/assistant/query", json={"message": q}).get_json()
             self.assertEqual(res["intent"], expected_intent, f"Unexpected intent for: {q} -> {res}")
             self.assertTrue(len(res["reply"]) > 10)
+            self.assertNotIn("gps", res["reply"].lower(), f"GPS wording leaked in reply for: {q}")
             self.assertNotIn("tracking_card", res)
 
-        # Verify journey assistant uses actual Route 303 schedule duration (36 min) or honest message
+        # Verify 1-transfer connection works (Kuvempunagar -> Chamundi Hill via Hardinge Circle or CBS)
+        tr = self.client.post("/api/assistant/query", json={"message": "Kuvempunagar to Chamundi Hill"}).get_json()
+        self.assertTrue(tr["found"])
+        self.assertTrue(tr.get("is_transfer"))
+        self.assertIn(tr["transfer_hub"], ("Hardinge Circle", "Mysuru City Bus Stand (CBS)"))
+
+        # Verify direct journey uses Route 303
         j = self.client.post("/api/assistant/query", json={"message": "How long from CBS to KRS Dam?"}).get_json()
         self.assertTrue(j["found"])
         self.assertEqual(j["route"]["route_number"], "303")
-        # Live GPS question explains timetable system
-        g = self.client.post("/api/assistant/query", json={"message": "Where is bus 201 now?"}).get_json()
-        self.assertIn("timetable", g["reply"].lower())
 
     def test_07_admin_timetable_publish_workflow_and_fleet_crud(self):
         # Unauthenticated blocked

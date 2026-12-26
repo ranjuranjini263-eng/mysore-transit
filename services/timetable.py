@@ -35,7 +35,7 @@ DEFAULT_ROUTE_INTERVALS = {
     "201": 45,  # CBS <-> Chamundi Betta (14.47 km)
 }
 
-TIMETABLE_LABEL = "SCHEDULED (Not Live GPS)"
+TIMETABLE_LABEL = "SCHEDULED"
 
 
 def now_ist():
