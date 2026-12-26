@@ -11,7 +11,14 @@ import re
 
 from config import Config
 from db import query_all, query_one
-from services.tracking import get_live_tracking_snapshot, haversine_km, now_ist
+from services.timetable import (
+    calculate_journey_eta,
+    get_buses_for_route,
+    get_next_buses_for_stop,
+    get_route_timetable,
+    haversine_km,
+    now_ist,
+)
 
 
 class AIAssistantAdapter:
@@ -271,28 +278,29 @@ def _handle_route_lookup(route_num, lang):
         return {"intent": "route_info", "reply": msg, "language": lang, "cards": []}
 
     primary, stops, total_km = _get_route_with_stops(routes[0]["id"])
-    snap = get_live_tracking_snapshot(route_number=route_num)
+    buses = get_buses_for_route(route_number=route_num)
+    tt, _ = get_route_timetable(primary["id"], day_filter="Today")
     stop_names = [s["name_kn"] or s["name"] if lang == "kn" else s["name"] for s in stops]
-    dist_txt = f"{total_km:.2f} km" if total_km is not None else ("Data not yet verified" if lang == "en" else "ಡೇಟಾ ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ")
+    dist_txt = f"{total_km:.2f} km" if total_km is not None else ("Not listed" if lang == "en" else "ಲಭ್ಯವಿಲ್ಲ")
 
     sample_deps, is_up = _upcoming_departures_for_stop(primary["id"], stops[0]["stop_id"], limit=4) if stops else ([], False)
     if sample_deps:
         timing_txt = (
-            f"{'Next departures' if is_up else 'First departures'}: {', '.join(sample_deps)}"
+            f"Scheduled {'upcoming' if is_up else 'earliest'} departures: {', '.join(sample_deps)} ({tt['trip_count'] if tt else 0} trip(s) today — Scheduled Timetable, NOT live GPS)."
             if lang == "en"
-            else f"{'ಮುಂದಿನ ಹೊರಡುವ ಸಮಯ' if is_up else 'ಮೊದಲ ಹೊರಡುವ ಸಮಯ'}: {', '.join(sample_deps)}"
+            else f"ನಿಗದಿತ {'ಮುಂದಿನ' if is_up else 'ಮೊದಲ'} ಹೊರಡುವ ಸಮಯ: {', '.join(sample_deps)} (ಇದು ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ, ಲೈವ್ GPS ಅಲ್ಲ)."
         )
     else:
         timing_txt = (
-            "Detailed stop timings: Data not yet verified."
+            "No published timetable entries recorded for this route yet."
             if lang == "en"
-            else "ವಿವರವಾದ ನಿಲ್ದಾಣದ ಸಮಯ: ಡೇಟಾ ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ."
+            else "ಈ ಮಾರ್ಗಕ್ಕೆ ಇನ್ನೂ ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ ದಾಖಲಾಗಿಲ್ಲ."
         )
 
-    gps_txt = (
-        f"Live GPS: {snap['summary_message']}"
-        if lang == "en"
-        else ("ಲೈವ್ GPS ಲಭ್ಯವಿಲ್ಲ — ಅಧಿಕೃತ GPS ಫೀಡ್ ಸಂಪರ್ಕವಾಗಿಲ್ಲ." if not snap["live_gps_available"] else f"ಲೈವ್ GPS: {snap['active_buses']} ಬಸ್ ಸಕ್ರಿಯವಾಗಿದೆ.")
+    bus_txt = (
+        f"Assigned buses: {', '.join(b['bus_number'] for b in buses)}."
+        if buses
+        else ("Assigned buses: None listed yet." if lang == "en" else "ನಿಯೋಜಿತ ಬಸ್‌ಗಳು: ಇನ್ನೂ ದಾಖಲಾಗಿಲ್ಲ.")
     )
 
     if lang == "en":
@@ -300,15 +308,15 @@ def _handle_route_lookup(route_num, lang):
             f"Route {primary['route_number']} ({primary['direction']}): "
             f"{primary['start_point']} → {primary['destination']}.\n"
             f"Stops ({len(stops)}): {' → '.join(stop_names)}.\n"
-            f"Distance: {dist_txt}. Platform: {primary.get('platform_info') or 'Data not yet verified'}.\n"
-            f"{timing_txt}\n{gps_txt}"
+            f"Distance: {dist_txt}. Platform: {primary.get('platform_info') or 'Check at CBS'}.\n"
+            f"{bus_txt}\n{timing_txt}"
         )
     else:
         reply = (
             f"ಮಾರ್ಗ {primary['route_number']} ({primary['direction']}): "
             f"{primary['start_point']} → {primary['destination']}.\n"
             f"ನಿಲ್ದಾಣಗಳು ({len(stops)}): {' → '.join(stop_names)}.\n"
-            f"ದೂರ: {dist_txt}.\n{timing_txt}\n{gps_txt}"
+            f"ದೂರ: {dist_txt}.\n{timing_txt}"
         )
 
     return {
@@ -321,17 +329,15 @@ def _handle_route_lookup(route_num, lang):
             "direction": primary["direction"],
             "start_point": primary["start_point"],
             "destination": primary["destination"],
-            "platform_info": primary.get("platform_info") or "Data not yet verified",
-            "operating_hours": primary.get("operating_hours") or "Data not yet verified",
-            "fare_info": primary.get("fare_info") or "Data not yet verified",
-            "verification_status": primary.get("verification_status"),
-            "source_note": primary.get("source_note") or "",
+            "platform_info": primary.get("platform_info") or "Check at CBS",
+            "operating_hours": primary.get("operating_hours") or "Not listed",
+            "fare_info": primary.get("fare_info") or "Not listed",
             "total_distance_km": total_km,
             "stops": stops,
         },
+        "buses": buses,
         "map_stops": [s for s in stops if s["latitude"] is not None and s["longitude"] is not None],
-        "tracking_status": snap,
-        "suggested_view": "routes",
+        "suggested_view": "timetable" if sample_deps else "routes",
     }
 
 
@@ -400,15 +406,33 @@ def _handle_journey_search(from_stop, to_stop, lang):
 
     deps, is_up = _upcoming_departures_for_stop(chosen["id"], from_stop["id"], limit=4)
     alt_numbers = sorted({m["route_number"] for m in matches[1:] if m["route_number"] != chosen["route_number"]})
-    snap = get_live_tracking_snapshot(route_number=chosen["route_number"])
+    eta_data, _ = calculate_journey_eta(chosen["id"], from_stop["id"], to_stop["id"], day_filter="Today")
+    next_bus = eta_data.get("next_bus") if eta_data else None
 
-    dist_label = f"{distance_km:.2f} km" if distance_km is not None else "Data not yet verified"
-    time_label = f"~{est_min} min (estimated)" if est_min is not None else "Data not yet verified"
-    dep_label = (
-        f"{'Upcoming' if is_up else 'Earliest'} departures: {', '.join(deps)}"
-        if deps
-        else "Scheduled stop timings: Data not yet verified"
-    )
+    dist_label = f"{distance_km:.2f} km" if distance_km is not None else "Not listed"
+    if next_bus:
+        time_label = f"{next_bus['journey_duration_min']} min (scheduled timetable)"
+        eta_line_en = (
+            f"Next scheduled bus: departs {from_stop['name']} at {next_bus['boarding_departure']} "
+            f"(wait: {next_bus['waiting_time_min']} min), arrives {to_stop['name']} at {next_bus['destination_arrival']} "
+            f"[Bus: {next_bus['bus_number']} | {next_bus['operating_days']} — Scheduled, NOT live GPS]."
+        )
+        eta_line_kn = (
+            f"ಮುಂದಿನ ನಿಗದಿತ ಬಸ್: {next_bus['boarding_departure']} ಕ್ಕೆ ಹೊರಟು {next_bus['destination_arrival']} ಕ್ಕೆ ತಲುಪುತ್ತದೆ "
+            f"(ಕಾಯುವ ಸಮಯ: {next_bus['waiting_time_min']} ನಿಮಿಷ, ಪ್ರಯಾಣ: {next_bus['journey_duration_min']} ನಿಮಿಷ — ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ, ಲೈವ್ GPS ಅಲ್ಲ)."
+        )
+    else:
+        time_label = f"~{est_min} min (distance estimate)" if est_min is not None else "Not listed"
+        eta_line_en = (
+            f"Scheduled departures: {', '.join(deps)} (no more departures later today — Scheduled Timetable)."
+            if deps
+            else "No published timetable entries recorded for this route yet."
+        )
+        eta_line_kn = (
+            f"ನಿಗದಿತ ಸಮಯ: {', '.join(deps)} (ಇಂದು ಮುಂದಿನ ಬಸ್‌ಗಳು ಮುಗಿದಿವೆ)."
+            if deps
+            else "ಈ ಮಾರ್ಗಕ್ಕೆ ಇನ್ನೂ ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ ದಾಖಲಾಗಿಲ್ಲ."
+        )
     alt_label = f" Alternative route(s): {', '.join(alt_numbers)}." if alt_numbers else ""
 
     if lang == "en":
@@ -417,18 +441,16 @@ def _handle_journey_search(from_stop, to_stop, lang):
             f"Route {chosen['route_number']} ({chosen['direction']}).{alt_label}\n"
             f"Board at: {from_stop['name']} → Alight at: {to_stop['name']} "
             f"({len(intermediates)} intermediate stop(s)).\n"
-            f"Distance: {dist_label} | Travel time: {time_label}.\n"
-            f"{dep_label}.\n"
-            f"Real-time tracking: {snap['summary_message']}"
+            f"Distance: {dist_label} | Duration: {time_label}.\n"
+            f"{eta_line_en}"
         )
     else:
         reply = (
             f"{from_stop.get('name_kn') or from_stop['name']} ಇಂದ {to_stop.get('name_kn') or to_stop['name']} ಗೆ ಉತ್ತಮ ನೇರ ಬಸ್: "
             f"ಮಾರ್ಗ {chosen['route_number']} ({chosen['direction']}).\n"
             f"ಮಧ್ಯಂತರ ನಿಲ್ದಾಣಗಳು: {len(intermediates)}.\n"
-            f"ದೂರ: {dist_label} | ಅಂದಾಜು ಸಮಯ: {time_label}.\n"
-            f"{dep_label}.\n"
-            f"ಲೈವ್ GPS: {'ಲಭ್ಯವಿದೆ' if snap['live_gps_available'] else 'ಲೈವ್ GPS ಲಭ್ಯವಿಲ್ಲ'}."
+            f"ದೂರ: {dist_label} | ಸಮಯ: {time_label}.\n"
+            f"{eta_line_kn}"
         )
 
     return {
@@ -442,19 +464,18 @@ def _handle_journey_search(from_stop, to_stop, lang):
             "direction": chosen["direction"],
             "start_point": chosen["start_point"],
             "destination": chosen["destination"],
-            "verification_status": chosen["verification_status"],
-            "fare_info": chosen.get("fare_info") or "Data not yet verified",
+            "fare_info": chosen.get("fare_info") or "Not listed",
         },
         "alternative_routes": alt_numbers,
         "from_stop": from_stop,
         "to_stop": to_stop,
         "intermediate_stops": intermediates,
         "distance_km": distance_km,
-        "estimated_minutes": est_min,
+        "estimated_minutes": next_bus["journey_duration_min"] if next_bus else est_min,
         "departures": deps,
+        "eta_card": eta_data if eta_data and eta_data.get("has_schedule") else None,
         "map_stops": [s for s in seg_stops if s["latitude"] is not None and s["longitude"] is not None],
-        "tracking_status": snap,
-        "suggested_view": "suggest",
+        "suggested_view": "timetable" if (eta_data and eta_data.get("has_schedule")) else "suggest",
     }
 
 
@@ -478,16 +499,26 @@ def _handle_stop_lookup(stop, lang):
         )
         return {"intent": "stop_info", "language": lang, "reply": msg, "stop": stop, "routes": []}
 
-    fac = stop.get("facilities") or "Data not yet verified"
+    fac = stop.get("facilities") or "Not listed"
+    stop_sched, _ = get_next_buses_for_stop(stop["id"], day_filter="Today", limit=5)
+    upcoming_items = stop_sched.get("upcoming", []) if stop_sched else []
+    if upcoming_items:
+        up_lines = [f"Route {u['route_number']} ({u['direction']}) → {u['departure_time']} (wait {u['waiting_time_min']} min)" for u in upcoming_items[:4]]
+        sched_txt_en = "\nNext scheduled arrivals (NOT live GPS):\n• " + "\n• ".join(up_lines)
+        sched_txt_kn = "\nಮುಂದಿನ ನಿಗದಿತ ಸಮಯ (ಲೈವ್ GPS ಅಲ್ಲ):\n• " + "\n• ".join(up_lines)
+    else:
+        sched_txt_en = "\nScheduled timetable: No upcoming departures recorded for today."
+        sched_txt_kn = "\nನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ: ಇಂದು ಮುಂದಿನ ಸಮಯಗಳು ದಾಖಲಾಗಿಲ್ಲ."
+
     if lang == "en":
         reply = (
             f"{stop['name']} is served by Mysuru bus route(s): {', '.join(route_nums)}.\n"
-            f"Facilities: {fac}."
+            f"Facilities: {fac}.{sched_txt_en}"
         )
     else:
         reply = (
             f"{stop.get('name_kn') or stop['name']} ನಿಲ್ದಾಣದಲ್ಲಿ ಸೇವೆ ನೀಡುವ ಮಾರ್ಗಗಳು: {', '.join(route_nums)}.\n"
-            f"ಸೌಲಭ್ಯಗಳು: {fac}."
+            f"ಸೌಲಭ್ಯಗಳು: {fac}.{sched_txt_kn}"
         )
 
     return {
@@ -561,199 +592,228 @@ def _handle_nearby(lat, lon, lang):
     }
 
 
-def _handle_tracking_status(route_num, lang):
-    snap = get_live_tracking_snapshot(route_number=route_num)
-    target = f"Route {route_num}" if route_num else "supported Mysuru routes (119, 116, 62, 303, 201)"
-    overall = snap.get("overall_status", "UNCONFIGURED")
+def _handle_buses_on_route(route_num, lang):
+    if not route_num:
+        buses = get_buses_for_route()
+        if not buses:
+            msg = "No buses are registered yet." if lang == "en" else "ಇನ್ನೂ ಯಾವುದೇ ಬಸ್ ನೋಂದಾಯಿಸಲಾಗಿಲ್ಲ."
+            return {"intent": "fleet", "language": lang, "reply": msg, "buses": [], "suggested_view": "timetable"}
+        lines = [f"• {b['bus_number']} — Route {b.get('route_number') or 'Unassigned'} ({b.get('vehicle_type') or 'City Bus'})" for b in buses]
+        header = "Registered Mysuru Transit buses across supported routes:\n" if lang == "en" else "ಬೆಂಬಲಿತ ಮೈಸೂರು ಮಾರ್ಗಗಳಲ್ಲಿರುವ ಬಸ್‌ಗಳು:\n"
+        return {"intent": "fleet", "language": lang, "reply": header + "\n".join(lines), "buses": buses, "suggested_view": "timetable"}
 
-    # Fetch verified route details from database when a specific route is requested
-    route_row = None
-    route_stops = []
-    total_km = None
-    if route_num:
-        r_info = query_one(
-            "SELECT id FROM bus_routes WHERE route_number = %s AND direction = 'Outbound' AND is_active = 1 LIMIT 1",
-            (str(route_num),),
-        )
-        if not r_info:
-            r_info = query_one(
-                "SELECT id FROM bus_routes WHERE route_number = %s AND is_active = 1 LIMIT 1",
-                (str(route_num),),
-            )
-        if r_info:
-            route_row, route_stops, total_km = _get_route_with_stops(r_info["id"])
-
-    active_buses = [b for b in snap.get("buses", []) if b["status_label"] == "LIVE" and b["latitude"] is not None]
-    stale_buses = [b for b in snap.get("buses", []) if b["status_label"] == "STALE" and b["latitude"] is not None]
-    first_bus = active_buses[0] if active_buses else (stale_buses[0] if stale_buses else (snap["buses"][0] if snap.get("buses") else None))
-
-    # Do NOT return UNCONFIGURED if valid recent GPS data is actually present
-    if active_buses:
-        overall = "LIVE"
-    elif stale_buses:
-        overall = "STALE"
-
-    # Build clean route title & provisional platform note (especially Route 201 vs V-201L)
-    if str(route_num) == "201":
-        route_title = "Route 201 – Chamundi Betta / Chamundi Hill"
-        distinction_note = (
-            "Standard Route 201 (CBS ↔ Chamundi Betta) — distinct from AC Volvo V-201L (Infosys/L&T)."
+    buses = get_buses_for_route(route_number=route_num)
+    r_row = query_one(
+        "SELECT id, route_number, direction, start_point, destination FROM bus_routes WHERE route_number = %s AND direction = 'Outbound' AND is_active = 1 LIMIT 1",
+        (str(route_num),),
+    )
+    tt, _ = get_route_timetable(r_row["id"], day_filter="All") if r_row else (None, None)
+    trip_info = f" ({tt['trip_count']} scheduled trip(s))" if tt and tt["trip_count"] else ""
+    if not buses:
+        reply = (
+            f"No active bus unit is currently assigned to Route {route_num}."
             if lang == "en"
-            else "ಸಾಮಾನ್ಯ ಮಾರ್ಗ 201 (CBS ↔ ಚಾಮುಂಡಿ ಬೆಟ್ಟ) — AC ವೋಲ್ವೋ V-201L (ಇನ್ಫೋಸಿಸ್/L&T) ಗಿಂತ ಭಿನ್ನವಾಗಿದೆ."
+            else f"ಮಾರ್ಗ {route_num} ಗೆ ಪ್ರಸ್ತುತ ಯಾವುದೇ ಸಕ್ರಿಯ ಬಸ್ ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ."
         )
-    elif route_row:
-        route_title = f"Route {route_row['route_number']} – {route_row['start_point']} ↔ {route_row['destination']}"
-        distinction_note = ""
     else:
-        route_title = "Mysuru Transit Supported Routes (119, 116, 62, 303, 201)"
-        distinction_note = ""
-
-    raw_platform = (route_row.get("platform_info") if route_row else "") or ""
-    platform_provisional = bool(raw_platform and ("23" in raw_platform or "subject to" in raw_platform.lower() or "varies" in raw_platform.lower()))
-    if str(route_num) == "201":
-        platform_display = (
-            "Platform 23 (Provisional — subject to KSRTC confirmation)"
-            if lang == "en"
-            else "ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ 23 (ತಾತ್ಕಾಲಿಕ — KSRTC ದೃಢೀಕರಣಕ್ಕೆ ಒಳಪಟ್ಟಿದೆ)"
-        )
-        platform_provisional = True
-    else:
-        platform_display = raw_platform or ("Data not yet verified" if lang == "en" else "ಡೇಟಾ ಇನ್ನೂ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ")
-
-    setup_steps = []
-    if overall == "UNCONFIGURED":
-        setup_steps = (
-            [
-                "Configure GPS_INGEST_API_KEY in server environment.",
-                "Register the bus and generate a GPS device token in Admin → Fleet & Buses.",
-                "Connect a GPS-enabled smartphone (/driver-gps) or authorised bus GPS device.",
-                "Start transmitting actual GPS coordinates through the secure GPS API.",
-            ]
-            if lang == "en"
-            else [
-                "ಸರ್ವರ್ ಪರಿಸರದಲ್ಲಿ GPS_INGEST_API_KEY ಕಾನ್ಫಿಗರ್ ಮಾಡಿ.",
-                "Admin → Fleet & Buses ನಲ್ಲಿ ಬಸ್ ಮತ್ತು GPS device token ನೋಂದಾಯಿಸಿ.",
-                "GPS ಸಕ್ರಿಯ ಸ್ಮಾರ್ಟ್‌ಫೋನ್ (/driver-gps) ಅಥವಾ ಅಧಿಕೃತ GPS ಸಾಧನ ಸಂಪರ್ಕಿಸಿ.",
-                "ಸುರಕ್ಷಿತ GPS API ಮೂಲಕ ನೈಜ GPS ಸ್ಥಳಗಳನ್ನು ಕಳುಹಿಸಲು ಪ್ರಾರಂಭಿಸಿ.",
-            ]
-        )
-
-    # Map payload: show live bus pin + route stops when active/stale; verified route stops when offline/unconfigured
-    route_map_stops = [s for s in route_stops if s["latitude"] is not None and s["longitude"] is not None]
-    live_bus_point = None
-    map_url = None
-    bus_payload = None
-
-    if active_buses:
-        b = active_buses[0]
-        loc = b.get("location_context") or {}
-        near = f" near {loc['nearest_stop_name']}" if loc.get("nearest_stop_name") else ""
-        spd = f", speed {b['speed_kmh']:.1f} km/h" if b.get("speed_kmh") is not None else ""
-        map_url = f"https://www.google.com/maps?q={b['latitude']:.6f},{b['longitude']:.6f}"
+        lines = [f"• {b['bus_number']} ({b.get('vehicle_type') or 'City Bus'} — {b.get('direction') or ''})" for b in buses]
         reply = (
-            f"[LIVE] {b['bus_number']} ({route_title}) is currently at ({b['latitude']:.5f}, {b['longitude']:.5f}){near}{spd}. "
-            f"Last updated: {b['last_updated']}."
+            f"Buses operating on Route {route_num}{trip_info}:\n" + "\n".join(lines) + "\n(Note: Based on fleet & scheduled timetable, NOT live GPS.)"
             if lang == "en"
-            else f"[LIVE] {b['bus_number']} ({route_title}) ಪ್ರಸ್ತುತ ({b['latitude']:.5f}, {b['longitude']:.5f}) ಸ್ಥಳದಲ್ಲಿದೆ{spd}. ಕೊನೆಯ ಅಪ್‌ಡೇಟ್: {b['last_updated']}."
+            else f"ಮಾರ್ಗ {route_num} ನಲ್ಲಿ ಓಡುವ ಬಸ್‌ಗಳು:\n" + "\n".join(lines)
         )
-        live_bus_point = {
-            "bus_id": b["bus_id"],
-            "bus_number": b["bus_number"],
-            "route_number": b["route_number"],
-            "latitude": b["latitude"],
-            "longitude": b["longitude"],
-            "speed_kmh": b.get("speed_kmh"),
-            "last_updated": b.get("last_updated"),
-            "status_label": "LIVE",
-        }
-        bus_payload = {**live_bus_point, "nearest_stop_name": loc.get("nearest_stop_name")}
-    elif stale_buses:
-        b = stale_buses[0]
-        loc = b.get("location_context") or {}
-        map_url = f"https://www.google.com/maps?q={b['latitude']:.6f},{b['longitude']:.6f}"
-        reply = (
-            f"[STALE] {b['bus_number']} ({route_title}) has stopped sending fresh updates. "
-            f"Last known coordinates: ({b['latitude']:.5f}, {b['longitude']:.5f}) at {b['last_updated']}."
-            if lang == "en"
-            else f"[STALE] {b['bus_number']} ({route_title}) ಇತ್ತೀಚಿನ ಸಿಗ್ನಲ್ ಕಳುಹಿಸಿಲ್ಲ. ಕೊನೆಯ ಸ್ಥಳ: ({b['latitude']:.5f}, {b['longitude']:.5f}) ಸಮಯ {b['last_updated']}."
-        )
-        live_bus_point = {
-            "bus_id": b["bus_id"],
-            "bus_number": b["bus_number"],
-            "route_number": b["route_number"],
-            "latitude": b["latitude"],
-            "longitude": b["longitude"],
-            "speed_kmh": b.get("speed_kmh"),
-            "last_updated": b.get("last_updated"),
-            "status_label": "STALE",
-        }
-        bus_payload = {**live_bus_point, "nearest_stop_name": loc.get("nearest_stop_name")}
-    elif overall == "OFFLINE":
-        reply = (
-            f"[OFFLINE] GPS device/API is configured for {target}, but no bus is currently transmitting live coordinates. "
-            "No bus position or operating claim is invented."
-            if lang == "en"
-            else f"[OFFLINE] {target} ಗೆ GPS ಸಾಧನ ಸಿದ್ಧವಾಗಿದೆ, ಆದರೆ ಪ್ರಸ್ತುತ ಯಾವುದೇ ಬಸ್ ಲೈವ್ ಸಿಗ್ನಲ್ ಕಳುಹಿಸುತ್ತಿಲ್ಲ."
-        )
-        if first_bus:
-            bus_payload = {"bus_number": first_bus["bus_number"], "status_label": "OFFLINE", "latitude": None, "longitude": None}
-    else:
-        reply = (
-            f"[UNCONFIGURED] Live GPS is not yet configured for {target}. "
-            "Historical uploads remain separate and are never displayed as live locations."
-            if lang == "en"
-            else f"[UNCONFIGURED] {target} ಗೆ ಲೈವ್ GPS ಇನ್ನೂ ಕಾನ್ಫಿಗರ್ ಮಾಡಲಾಗಿಲ್ಲ. ಐತಿಹಾಸಿಕ ಅಪ್‌ಲೋಡ್‌ಗಳನ್ನು ಲೈವ್ ಸ್ಥಳವೆಂದು ತೋರಿಸಲಾಗುವುದಿಲ್ಲ."
-        )
-        if first_bus:
-            bus_payload = {"bus_number": first_bus["bus_number"], "status_label": "UNCONFIGURED", "latitude": None, "longitude": None}
-
-    tracking_card = {
-        "route_id": route_row["id"] if route_row else None,
-        "route_number": str(route_num) if route_num else None,
-        "route_title": route_title,
-        "direction": route_row["direction"] if route_row else "",
-        "boarding_location": route_row["start_point"] if route_row else "Mysuru City Bus Stand (CBS)",
-        "destination": route_row["destination"] if route_row else "",
-        "intermediate_stops": [s["name_kn"] or s["name"] if lang == "kn" else s["name"] for s in route_stops[1:-1]],
-        "platform_info": platform_display,
-        "platform_provisional": platform_provisional,
-        "verification_status": route_row.get("verification_status") if route_row else None,
-        "distinction_note": distinction_note,
-        "overall_status": overall,
-        "stops_count": len(route_stops),
-        "total_distance_km": total_km,
-        "bus": bus_payload,
-        "map_url": map_url,
-        "setup_steps": setup_steps,
-        "historical_note": (
-            "Historical uploads remain separate and are never displayed as live locations."
-            if lang == "en"
-            else "ಐತಿಹಾಸಿಕ ಅಪ್‌ಲೋಡ್‌ಗಳು ಪ್ರತ್ಯೇಕವಾಗಿರುತ್ತವೆ ಮತ್ತು ಲೈವ್ ಸ್ಥಳವೆಂದು ತೋರಿಸಲಾಗುವುದಿಲ್ಲ."
-        ),
+    return {
+        "intent": "fleet",
+        "language": lang,
+        "reply": reply,
+        "buses": buses,
+        "route": r_row,
+        "suggested_view": "timetable",
     }
 
+
+def _handle_timetable_query(route_num, stop_obj, lang):
+    """Answer next-bus / arrival-time / ETA queries strictly from stored bus_schedules."""
+    now = now_ist()
+    now_str = now.strftime("%H:%M")
+
+    # Stop-specific scheduled arrival query ("What time does the bus reach Akashvani?")
+    if stop_obj:
+        route_id = None
+        if route_num:
+            r_match = query_one(
+                "SELECT id FROM bus_routes WHERE route_number = %s AND is_active = 1 ORDER BY id ASC LIMIT 1",
+                (str(route_num),),
+            )
+            route_id = r_match["id"] if r_match else None
+        data, err = get_next_buses_for_stop(stop_obj["id"], route_id=route_id, day_filter="Today", limit=6)
+        if err or not data:
+            return {
+                "intent": "timetable",
+                "language": lang,
+                "reply": err or "Could not load timetable for this stop.",
+                "suggested_view": "timetable",
+            }
+        upcoming = data["upcoming"]
+        earlier = data["earlier"]
+        if upcoming:
+            lines = [
+                f"• Route {u['route_number']} ({u['direction']}) — Arr {u['arrival_time']} / Dep {u['departure_time']} (wait {u['waiting_time_min']} min | {u['bus_number']} | {u['operating_days']})"
+                for u in upcoming
+            ]
+            reply = (
+                f"Scheduled upcoming arrivals at {stop_obj['name']} (as of {now_str} IST — Scheduled Timetable, NOT live GPS):\n"
+                + "\n".join(lines)
+                if lang == "en"
+                else f"{stop_obj.get('name_kn') or stop_obj['name']} ನಿಲ್ದಾಣದ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್ ಸಮಯ ({now_str} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
+                + "\n".join(lines)
+            )
+        elif earlier:
+            lines = [
+                f"• Route {e['route_number']} ({e['direction']}) — {e['departure_time']} ({e['operating_days']})"
+                for e in earlier[:4]
+            ]
+            reply = (
+                f"No more scheduled departures remain today after {now_str} IST at {stop_obj['name']}. Earlier scheduled trips:\n"
+                + "\n".join(lines)
+                if lang == "en"
+                else f"ಇಂದು {now_str} IST ನಂತರ {stop_obj.get('name_kn') or stop_obj['name']} ನಲ್ಲಿ ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳಿಲ್ಲ. ಹಿಂದಿನ ಸಮಯಗಳು:\n"
+                + "\n".join(lines)
+            )
+        else:
+            reply = (
+                f"No published timetable timings are recorded for {stop_obj['name']} yet. "
+                "Administrators can add verified schedules in the Bus Admin Dashboard."
+                if lang == "en"
+                else f"{stop_obj.get('name_kn') or stop_obj['name']} ನಿಲ್ದಾಣಕ್ಕೆ ಇನ್ನೂ ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ ದಾಖಲಾಗಿಲ್ಲ."
+            )
+        return {
+            "intent": "timetable",
+            "language": lang,
+            "reply": reply,
+            "timetable_card": {
+                "title": f"Scheduled Arrivals — {stop_obj['name']}",
+                "schedule_type": "Scheduled Timetable — NOT Live GPS",
+                "query_time": now_str,
+                "upcoming": upcoming,
+                "earlier": earlier[:4],
+                "route_number": route_num,
+            },
+            "map_stops": (
+                [{"stop_id": stop_obj["id"], "name": stop_obj["name"], "latitude": float(stop_obj["latitude"]), "longitude": float(stop_obj["longitude"])}]
+                if stop_obj.get("latitude") is not None and stop_obj.get("longitude") is not None
+                else []
+            ),
+            "suggested_view": "timetable",
+        }
+
+    # Route-level next-bus query ("When will the next bus arrive on route 303?")
+    if route_num:
+        routes = query_all(
+            "SELECT id, route_number, direction, start_point, destination FROM bus_routes WHERE route_number = %s AND is_active = 1 ORDER BY id ASC",
+            (str(route_num),),
+        )
+        if not routes:
+            return {
+                "intent": "timetable",
+                "language": lang,
+                "reply": f"Route {route_num} is not supported.",
+                "suggested_view": "timetable",
+            }
+        primary = routes[0]
+        tt, _ = get_route_timetable(primary["id"], day_filter="Today")
+        trips = tt["trips"] if tt else []
+        upcoming_trips = [t for t in trips if t.get("is_upcoming")]
+        if upcoming_trips:
+            lines = [
+                f"• {t['trip_label']} ({t['bus_number']}): {t['start_time']} → {t['end_time']} ({t['duration_min']} min | {t['operating_days']})"
+                for t in upcoming_trips[:5]
+            ]
+            reply = (
+                f"Next scheduled buses on Route {primary['route_number']} ({primary['start_point']} → {primary['destination']}, as of {now_str} IST — Scheduled Timetable, NOT live GPS):\n"
+                + "\n".join(lines)
+                if lang == "en"
+                else f"ಮಾರ್ಗ {primary['route_number']} ಮುಂದಿನ ನಿಗದಿತ ಬಸ್‌ಗಳು ({now_str} IST — ಲೈವ್ GPS ಅಲ್ಲ):\n"
+                + "\n".join(lines)
+            )
+        elif trips:
+            lines = [f"• {t['trip_label']}: {t['start_time']} → {t['end_time']} ({t['operating_days']})" for t in trips[:4]]
+            reply = (
+                f"No more scheduled departures remain today after {now_str} IST on Route {primary['route_number']}. First trips:\n"
+                + "\n".join(lines)
+                if lang == "en"
+                else f"ಇಂದು {now_str} IST ನಂತರ ಮಾರ್ಗ {primary['route_number']} ನಲ್ಲಿ ಬಸ್‌ಗಳಿಲ್ಲ. ಮೊದಲ ಸಮಯಗಳು:\n"
+                + "\n".join(lines)
+            )
+        else:
+            reply = (
+                f"No published timetable entries are recorded for Route {route_num} yet. "
+                "Open Timetable & ETA or add schedules in Bus Admin Dashboard. (Note: Live GPS tracking has been removed; all times come from stored timetables only.)"
+                if lang == "en"
+                else f"ಮಾರ್ಗ {route_num} ಗೆ ಇನ್ನೂ ನಿಗದಿತ ವೇಳಾಪಟ್ಟಿ ದಾಖಲಾಗಿಲ್ಲ. (ಗಮನಿಸಿ: ಲೈವ್ GPS ಟ್ರ್ಯಾಕಿಂಗ್ ಇಲ್ಲ — ಎಲ್ಲಾ ಸಮಯಗಳು ವೇಳಾಪಟ್ಟಿಯಿಂದ ಮಾತ್ರ.)"
+            )
+        return {
+            "intent": "timetable",
+            "language": lang,
+            "reply": reply,
+            "route": primary,
+            "timetable_card": {
+                "title": f"Route {primary['route_number']} ({primary['direction']}) Timetable",
+                "schedule_type": "Scheduled Timetable — NOT Live GPS",
+                "query_time": now_str,
+                "route_id": primary["id"],
+                "route_number": primary["route_number"],
+                "trip_count": len(trips),
+                "upcoming": [
+                    {
+                        "route_number": primary["route_number"],
+                        "direction": primary["direction"],
+                        "bus_number": t["bus_number"],
+                        "arrival_time": t["start_time"],
+                        "departure_time": t["start_time"],
+                        "operating_days": t["operating_days"],
+                        "trip_label": t["trip_label"],
+                    }
+                    for t in (upcoming_trips[:5] if upcoming_trips else trips[:4])
+                ],
+                "earlier": [],
+            },
+            "suggested_view": "timetable",
+        }
+
+    # General "when will the next bus arrive?" / "no live GPS" answer
+    sched_routes = query_all(
+        """
+        SELECT DISTINCT r.route_number, r.start_point, r.destination
+        FROM bus_schedules t
+        JOIN bus_routes r ON r.id = t.route_id
+        WHERE t.is_active = 1 AND t.verification_status = 'verified'
+        ORDER BY r.route_number ASC
+        """
+    )
+    if sched_routes:
+        r_list = ", ".join(f"Route {r['route_number']}" for r in sched_routes)
+        extra = f" Published timetables are currently available for: {r_list}."
+    else:
+        extra = " No timetable entries have been published yet."
+    reply = (
+        "MYSURU TRANSIT uses a Scheduled Bus Timetable & ETA system (live GPS tracking is disabled)."
+        f"{extra} Please ask with a route number or stop name — e.g., 'Next bus on route 303' or 'What time does the bus reach Akashvani?'."
+        if lang == "en"
+        else "MYSURU TRANSIT ನಿಗದಿತ ಬಸ್ ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ETA ವ್ಯವಸ್ಥೆಯನ್ನು ಬಳಸುತ್ತದೆ (ಲೈವ್ GPS ಟ್ರ್ಯಾಕಿಂಗ್ ಇಲ್ಲ). ದಯವಿಟ್ಟು ಮಾರ್ಗ ಸಂಖ್ಯೆ ಅಥವಾ ನಿಲ್ದಾಣದ ಹೆಸರಿನೊಂದಿಗೆ ಕೇಳಿ — ಉದಾ: 'ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?'."
+    )
     return {
-        "intent": "tracking",
+        "intent": "timetable",
         "language": lang,
-        "overall_status": overall,
         "reply": reply,
-        "tracking_card": tracking_card,
-        "live_bus_point": live_bus_point,
-        "route": {
-            "id": route_row["id"],
-            "route_number": route_row["route_number"],
-            "direction": route_row["direction"],
-        } if route_row else None,
-        "map_stops": route_map_stops,
-        "tracking_status": snap,
-        "suggested_view": "tracking",
+        "suggested_view": "timetable",
     }
 
 
 def process_assistant_query(message, language=None, user_lat=None, user_lon=None):
     """
     Main entry point for the database-backed Intelligent Bus Assistant.
-    Uses rule-based NLP by default; delegates to AIAssistantAdapter when enabled.
+    Answers strictly from Mysuru route, stop, fleet, and timetable database tables.
     """
     text = (message or "").strip()
     lang = _detect_language(text, language)
@@ -763,14 +823,13 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
             "intent": "help",
             "language": lang,
             "reply": (
-                "Ask me about Mysuru bus routes 119, 116, 62, 303, or 201 — e.g., 'How can I travel from Mysuru City Bus Stand to Infosys?' or 'Show me route 119.'"
+                "Ask me about Mysuru bus routes 119, 116, 62, 303, or 201 — e.g., 'Next bus on route 303', 'How long from CBS to KRS Dam?', or 'What time does the bus reach Akashvani?'"
                 if lang == "en"
-                else "ಮೈಸೂರು ಬಸ್ ಮಾರ್ಗಗಳಾದ 119, 116, 62, 303, ಅಥವಾ 201 ಬಗ್ಗೆ ಕೇಳಿ — ಉದಾ: 'ಮೈಸೂರು ಸಿಟಿ ಬಸ್ ನಿಲ್ದಾಣದಿಂದ ಇನ್ಫೋಸಿಸ್‌ಗೆ ಹೇಗೆ ಹೋಗುವುದು?'"
+                else "ಮೈಸೂರು ಬಸ್ ಮಾರ್ಗಗಳಾದ 119, 116, 62, 303, ಅಥವಾ 201 ಬಗ್ಗೆ ಕೇಳಿ — ಉದಾ: 'ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?' ಅಥವಾ 'ಮೈಸೂರು ಸಿಟಿ ಬಸ್ ನಿಲ್ದಾಣದಿಂದ ಇನ್ಫೋಸಿಸ್‌ಗೆ ಹೇಗೆ ಹೋಗುವುದು?'"
             ),
             "engine": "rule_based",
         }
 
-    # Future AI API hook
     adapter = AIAssistantAdapter()
     if adapter.is_enabled():
         ai_resp = adapter.answer(text, language=lang)
@@ -782,48 +841,53 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
     matched_routes = _find_route_numbers_in_query(low)
     matched_stops = _match_stops_with_positions(text, stops)
 
-    # Intent flags (English + Kannada)
     asks_nearby = any(k in low for k in ("nearest", "nearby", "closest", "near me", "ಹತ್ತಿರ", "ಸಮೀಪ"))
-    asks_tracking = any(k in low for k in (
-        "live", "track", "tracking", "tracked", "gps", "eta", "estimated arrival",
-        "where is", "now", "last updated", "currently", "location", "available", "running",
-        "ಲೈವ್", "ಟ್ರ್ಯಾಕ್", "ಎಲ್ಲಿದೆ", "ಅಪ್‌ಡೇಟ್", "ಸ್ಥಳ", "ಲಭ್ಯ", "ಓಡುತ್ತಿದೆ",
+    asks_timetable = any(k in low for k in (
+        "next bus", "when will", "what time", "time does", "reach", "arrival", "arrive",
+        "departure", "timetable", "schedule", "timing", "timings", "eta", "estimated arrival",
+        "waiting", "wait time", "how long", "duration", "live", "track", "tracking", "gps",
+        "where is", "ಯಾವಾಗ", "ಸಮಯ", "ವೇಳಾಪಟ್ಟಿ", "ತಲುಪುತ್ತದೆ", "ಎಷ್ಟು ಹೊತ್ತು", "ಲೈವ್", "ಎಲ್ಲಿದೆ",
     ))
-    asks_all_routes = any(k in low for k in ("all routes", "which routes", "supported routes", "list routes", "ಯಾವ ಬಸ್", "ಎಲ್ಲಾ ಮಾರ್ಗ"))
+    asks_fleet = any(k in low for k in (
+        "which buses", "what buses", "buses operate", "bus numbers", "fleet", "operating buses",
+        "ಯಾವ ಬಸ್‌ಗಳು", "ಬಸ್ ಸಂಖ್ಯೆಗಳು",
+    ))
+    asks_all_routes = any(k in low for k in ("all routes", "which routes", "supported routes", "list routes", "ಎಲ್ಲಾ ಮಾರ್ಗ"))
 
     if asks_nearby and len(matched_stops) == 0:
         res = _handle_nearby(user_lat, user_lon, lang)
         res["engine"] = "rule_based"
         return res
 
-    # If user asks live position / tracking status for a route or Chamundi Betta
-    if asks_tracking:
-        rn = matched_routes[0] if matched_routes else None
-        if not rn and len(matched_stops) == 1 and matched_stops[0]["name"] == "Chamundi Betta (Chamundi Hill)":
-            rn = "201"
-        if rn or not matched_stops:
-            res = _handle_tracking_status(rn, lang)
-            res["engine"] = "rule_based"
-            return res
-
-    # If user gave >= 2 stops, treat as journey planning ("from A to B")
+    # If user gave >= 2 stops ("How long from CBS to KRS Dam?" / "CBS to Infosys")
     if len(matched_stops) >= 2:
         res = _handle_journey_search(matched_stops[0], matched_stops[1], lang)
         res["engine"] = "rule_based"
         return res
 
-    # If user asked for a specific supported route number (119, 116, 62, 303, 201)
+    # Fleet / "which buses operate on route X?"
+    if asks_fleet:
+        res = _handle_buses_on_route(matched_routes[0] if matched_routes else None, lang)
+        res["engine"] = "rule_based"
+        return res
+
+    # Timetable / next bus / ETA / arrival time (and graceful answer if someone asks about live GPS)
+    if asks_timetable:
+        rn = matched_routes[0] if matched_routes else None
+        st = matched_stops[0] if len(matched_stops) == 1 else None
+        res = _handle_timetable_query(rn, st, lang)
+        res["engine"] = "rule_based"
+        return res
+
     if matched_routes:
         res = _handle_route_lookup(matched_routes[0], lang)
-        # If they also asked where to board or mentioned 1 stop, append stop detail
         if len(matched_stops) == 1:
             stop = matched_stops[0]
             route_ids = [r["id"] for r in query_all("SELECT id FROM bus_routes WHERE route_number = %s", (matched_routes[0],))]
-            serves = False
-            for rid in route_ids:
-                if query_one("SELECT id FROM route_stop_sequence WHERE route_id = %s AND stop_id = %s", (rid, stop["id"])):
-                    serves = True
-                    break
+            serves = any(
+                query_one("SELECT id FROM route_stop_sequence WHERE route_id = %s AND stop_id = %s", (rid, stop["id"]))
+                for rid in route_ids
+            )
             extra = (
                 f"\nStop check: Route {matched_routes[0]} {'serves' if serves else 'does not directly stop at'} {stop['name']}."
                 if lang == "en"
@@ -833,7 +897,6 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
         res["engine"] = "rule_based"
         return res
 
-    # Check if user asked specifically where to board the Chamundi Hill bus or how to reach Chamundi Betta
     if len(matched_stops) == 1 and matched_stops[0]["name"] == "Chamundi Betta (Chamundi Hill)":
         asks_board_or_reach = any(k in low for k in ("board", "how can i reach", "how to reach", "how to go", "which bus", "goes to", "ಹೇಗೆ", "ಎಲ್ಲಿ", "ಯಾವ ಬಸ್"))
         if asks_board_or_reach:
@@ -847,13 +910,11 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
             res["engine"] = "rule_based"
             return res
 
-    # If user mentioned 1 stop ("which bus serves Infosys?")
     if len(matched_stops) == 1:
         res = _handle_stop_lookup(matched_stops[0], lang)
         res["engine"] = "rule_based"
         return res
 
-    # Check if user asked about an unsupported route number
     other_nums = re.findall(r"\b(\d{1,4})\b", low)
     if other_nums and not matched_routes:
         reply = (
@@ -871,11 +932,10 @@ def process_assistant_query(message, language=None, user_lat=None, user_lon=None
         header = "Supported Mysuru Bus Routes:\n" if lang == "en" else "ಬೆಂಬಲಿತ ಮೈಸೂರು ಬಸ್ ಮಾರ್ಗಗಳು:\n"
         return {"intent": "list_routes", "language": lang, "reply": header + "\n".join(lines), "engine": "rule_based"}
 
-    # Helpful fallback with supported scope
     reply = (
         "I couldn't match a specific stop or route in your question. MYSURU TRANSIT supports Mysuru routes 119, 116, 62, 303, and 201. "
-        "Try asking:\n• How can I travel from Mysuru City Bus Stand to Infosys?\n• Show me route 119.\n• Which bus serves Kuvempunagar?\n• Is route 303 currently being tracked?"
+        "Try asking:\n• When will the next bus arrive on route 303?\n• What time does the bus reach Akashvani?\n• How long will it take from CBS to KRS Dam?\n• Which buses operate on route 303?"
         if lang == "en"
-        else "ನಿಮ್ಮ ಪ್ರಶ್ನೆಯಲ್ಲಿ ನಿರ್ದಿಷ್ಟ ನಿಲ್ದಾಣ ಅಥವಾ ಮಾರ್ಗವನ್ನು ಗುರುತಿಸಲಾಗಲಿಲ್ಲ. MYSURU TRANSIT ಮೈಸೂರು ಮಾರ್ಗಗಳಾದ 119, 116, 62, 303 ಮತ್ತು 201 ಅನ್ನು ಬೆಂಬಲಿಸುತ್ತದೆ. ಉದಾಹರಣೆಗೆ:\n• ಮೈಸೂರು ಸಿಟಿ ಬಸ್ ನಿಲ್ದಾಣದಿಂದ ಇನ್ಫೋಸಿಸ್‌ಗೆ ಹೇಗೆ ಹೋಗುವುದು?\n• ಮಾರ್ಗ 119 ತೋರಿಸಿ.\n• ಕುವೆಂಪುನಗರಕ್ಕೆ ಯಾವ ಬಸ್ ಹೋಗುತ್ತದೆ?"
+        else "ನಿಮ್ಮ ಪ್ರಶ್ನೆಯಲ್ಲಿ ನಿರ್ದಿಷ್ಟ ನಿಲ್ದಾಣ ಅಥವಾ ಮಾರ್ಗವನ್ನು ಗುರುತಿಸಲಾಗಲಿಲ್ಲ. MYSURU TRANSIT ಮೈಸೂರು ಮಾರ್ಗಗಳಾದ 119, 116, 62, 303 ಮತ್ತು 201 ಅನ್ನು ಬೆಂಬಲಿಸುತ್ತದೆ. ಉದಾಹರಣೆಗೆ:\n• ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?\n• ಮೈಸೂರು ಸಿಟಿ ಬಸ್ ನಿಲ್ದಾಣದಿಂದ ಇನ್ಫೋಸಿಸ್‌ಗೆ ಹೇಗೆ ಹೋಗುವುದು?\n• ಮಾರ್ಗ 119 ತೋರಿಸಿ."
     )
     return {"intent": "fallback", "language": lang, "reply": reply, "engine": "rule_based"}

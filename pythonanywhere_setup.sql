@@ -100,20 +100,25 @@ CREATE TABLE route_stop_sequence (
   INDEX idx_rss_stop_id (stop_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 6. Scheduled arrival & departure timings
+-- 6. Scheduled arrival & departure timings (supports multiple buses, trips & operating days)
 CREATE TABLE bus_schedules (
   id INT AUTO_INCREMENT PRIMARY KEY,
   route_id INT NOT NULL,
   stop_id INT NOT NULL,
+  bus_id INT NULL,
   arrival_time TIME NOT NULL,
   departure_time TIME NOT NULL,
   trip_label VARCHAR(40) NOT NULL DEFAULT '',
+  operating_days VARCHAR(80) NOT NULL DEFAULT 'Daily',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   verification_status ENUM('verified', 'needs_verification', 'unverified') NOT NULL DEFAULT 'needs_verification',
   CONSTRAINT fk_sched_route FOREIGN KEY (route_id) REFERENCES bus_routes(id) ON DELETE CASCADE,
   CONSTRAINT fk_sched_stop FOREIGN KEY (stop_id) REFERENCES bus_stops(id) ON DELETE CASCADE,
+  CONSTRAINT fk_sched_bus FOREIGN KEY (bus_id) REFERENCES buses(id) ON DELETE SET NULL,
   INDEX idx_sched_route_id (route_id),
   INDEX idx_sched_stop_id (stop_id),
-  INDEX idx_sched_departure_time (departure_time)
+  INDEX idx_sched_departure_time (departure_time),
+  INDEX idx_sched_route_trip (route_id, trip_label, is_active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Registered physical buses assigned to routes

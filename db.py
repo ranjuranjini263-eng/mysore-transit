@@ -92,9 +92,12 @@ CREATE TABLE IF NOT EXISTS bus_schedules (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   route_id INTEGER NOT NULL REFERENCES bus_routes(id) ON DELETE CASCADE,
   stop_id INTEGER NOT NULL REFERENCES bus_stops(id) ON DELETE CASCADE,
+  bus_id INTEGER REFERENCES buses(id) ON DELETE SET NULL,
   arrival_time TEXT NOT NULL,
   departure_time TEXT NOT NULL,
   trip_label TEXT NOT NULL DEFAULT '',
+  operating_days TEXT NOT NULL DEFAULT 'Daily',
+  is_active INTEGER NOT NULL DEFAULT 1,
   verification_status TEXT NOT NULL DEFAULT 'needs_verification'
     CHECK (verification_status IN ('verified', 'needs_verification', 'unverified'))
 );
@@ -420,6 +423,16 @@ def _ensure_sqlite_initialized(conn):
             cur.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         if "last_login_at" not in u_cols:
             cur.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT")
+
+        # Safe additive migrations for bus_schedules timetable fields (bus_id, operating_days, is_active)
+        cur.execute("PRAGMA table_info(bus_schedules)")
+        bs_cols = {r[1] for r in cur.fetchall()}
+        if "bus_id" not in bs_cols:
+            cur.execute("ALTER TABLE bus_schedules ADD COLUMN bus_id INTEGER REFERENCES buses(id) ON DELETE SET NULL")
+        if "operating_days" not in bs_cols:
+            cur.execute("ALTER TABLE bus_schedules ADD COLUMN operating_days TEXT NOT NULL DEFAULT 'Daily'")
+        if "is_active" not in bs_cols:
+            cur.execute("ALTER TABLE bus_schedules ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
 
         # Safe additive migrations for accuracy_m, tracking_mode, simulated_gps_locations, route_coordinates
         cur.execute("PRAGMA table_info(gps_locations)")

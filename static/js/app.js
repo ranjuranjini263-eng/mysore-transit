@@ -10,31 +10,17 @@ const appState = {
   routes: [],
   maps: {
     assistant: null,
-    tracking: null,
     route: null,
     suggest: null,
     nearby: null,
     adminPreview: null,
-    adminPlayback: null,
   },
   routeMarkers: {},
   activeRouteId: null,
   activeRouteNumber: null,
   pendingSelectStopId: null,
   selectedStopId: null,
-  trackingMode: "real", // 'real' | 'simulated'
-  trackingTimer: null,
-  liveBusMarkers: {},
-  liveRouteOverlay: null,
-  passengerMarker: null,
-  selectedLiveBusId: null,
-  liveHasCentered: false,
-  phoneDemoTimer: null,
-  phoneDemoMarkers: {},
-  phoneDemoHasCentered: false,
-  phoneDemoFeeds: [],
-  liveBuses: [],
-  simSampleTime: null,
+  timetableRouteId: null,
   userLat: null,
   userLon: null,
 };
@@ -171,16 +157,12 @@ function navigateTo(viewName) {
   if (target) target.classList.add("active");
   hideBanner();
 
-  if (viewName !== "tracking") {
-    stopTrackingPolling();
-  }
-
   if (viewName === "home") {
     loadHomeSummary();
   } else if (viewName === "assistant") {
     ensureMap("assistant", "assistant-map");
-  } else if (viewName === "tracking") {
-    initTrackingPage();
+  } else if (viewName === "timetable") {
+    initTimetablePage();
   } else if (viewName === "routes") {
     initRouteDetailsPage();
   } else if (viewName === "suggest") {
@@ -226,26 +208,16 @@ async function loadHomeSummary() {
 
     document.getElementById("stat-route-count").textContent = info.counts.route_numbers;
     document.getElementById("stat-stop-count").textContent = info.counts.stops;
-    const gpsEl = document.getElementById("stat-gps-status");
-    const gpsText = document.getElementById("home-gps-text");
-    const overall = info.gps.overall_status || (info.gps.live_gps_available ? "LIVE" : "UNCONFIGURED");
-    gpsEl.textContent = overall;
-    if (overall === "LIVE") {
-      gpsEl.className = "status-text-ok";
-      gpsText.textContent = `Receiving live authenticated GPS signals (${info.gps.active_buses} active, ${info.gps.stale_buses} stale).`;
-    } else if (overall === "STALE") {
-      gpsEl.className = "status-text-warn";
-      gpsText.textContent = `${info.gps.stale_buses} bus(es) have stale GPS signals (no recent updates within freshness threshold).`;
-    } else if (overall === "OFFLINE") {
-      gpsEl.className = "status-text-warn";
-      gpsText.textContent = "GPS devices/API configured, but no bus is currently transmitting live coordinates.";
-    } else {
-      gpsEl.className = "status-text-warn";
-      const reason = (info.gps.missing_config || [])[0] || "No real GPS provider or device token configured.";
-      gpsText.textContent = `Unconfigured — ${reason}. Configure in environment / Admin -> Fleet & Buses.`;
+    const schedEl = document.getElementById("stat-sched-count");
+    const ttText = document.getElementById("home-timetable-text");
+    const tt = info.timetable || {};
+    if (schedEl) schedEl.textContent = tt.total_trips ?? 0;
+    if (ttText) {
+      ttText.textContent = tt.total_trips > 0
+        ? `Scheduled Timetable & ETA active (${tt.total_trips} published trip(s) across ${tt.routes_with_timetables} route(s)). No live GPS.`
+        : "Scheduled Timetable & ETA mode (no live GPS). Administrators can publish schedules in Bus Admin Dashboard.";
     }
 
-    // Group outbound routes for clean home overview (5 supported routes)
     const grid = document.getElementById("home-routes-grid");
     const seen = new Set();
     const cards = [];
@@ -265,8 +237,8 @@ async function loadHomeSummary() {
       )
       .join("");
   } catch (err) {
-    const gpsText = document.getElementById("home-gps-text");
-    if (gpsText) gpsText.textContent = err.message;
+    const ttText = document.getElementById("home-timetable-text");
+    if (ttText) ttText.textContent = err.message;
   }
 }
 
@@ -296,93 +268,55 @@ async function handleHomeRouteSearch(event) {
 // View 2: Intelligent Bus Assistant
 // ---------------------------------------------------------------------------
 
-function renderTrackingCardHtml(card) {
+function renderTimetableCardHtml(card) {
   if (!card) return "";
-  const status = card.overall_status || "UNCONFIGURED";
-  const bus = card.bus || {};
-  const hasCoords = bus.latitude !== null && bus.latitude !== undefined && bus.longitude !== null && bus.longitude !== undefined;
-  const routeDist = card.total_distance_km !== null && card.total_distance_km !== undefined
-    ? `${card.stops_count} stops • ${Number(card.total_distance_km).toFixed(2)} km`
-    : (card.stops_count ? `${card.stops_count} stops` : "—");
-
-  const gpsSection = hasCoords
-    ? `
-      <div class="trk-card-grid">
-        <div class="trk-kv"><small>Coordinates</small><strong>${Number(bus.latitude).toFixed(5)}, ${Number(bus.longitude).toFixed(5)}${bus.nearest_stop_name ? ` (near ${escapeHtml(bus.nearest_stop_name)})` : ""}</strong></div>
-        <div class="trk-kv"><small>Speed &amp; Last Updated</small><strong>${bus.speed_kmh !== null && bus.speed_kmh !== undefined ? `${Number(bus.speed_kmh).toFixed(1)} km/h` : "Not reported"} • ${escapeHtml(bus.last_updated || "—")}</strong></div>
+  const upcoming = card.upcoming || [];
+  const rows = upcoming
+    .map(
+      (u) => `
+      <div class="trk-card-meta-row">
+        <span><strong>Route ${escapeHtml(u.route_number || "")}</strong> ${u.trip_label ? `(${escapeHtml(u.trip_label)})` : ""}</span>
+        <span>${escapeHtml(u.departure_time || u.arrival_time)}${u.waiting_time_min !== undefined && u.waiting_time_min !== null ? ` • wait ${u.waiting_time_min} min` : ""} • ${escapeHtml(u.operating_days || "Daily")}</span>
       </div>`
-    : `
-      <div class="trk-card-grid">
-        <div class="trk-kv"><small>GPS Coordinates</small><strong>No live GPS signal received</strong></div>
-      </div>`;
-
-  const setupHtml = (card.setup_steps || []).length
-    ? `<div class="trk-setup"><strong>To enable live tracking:</strong><ol>${card.setup_steps.map((st) => `<li>${escapeHtml(st)}</li>`).join("")}</ol></div>`
-    : "";
-
-  const distNote = card.distinction_note
-    ? `<div class="trk-note" style="color:#1e3a8a;"><strong>Route Note:</strong> ${escapeHtml(card.distinction_note)}</div>`
-    : "";
-
-  const gmapsLink = card.map_url
-    ? `<a href="${escapeHtml(card.map_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost">Open in Google Maps</a>`
-    : "";
-
-  const routeBtn = card.route_id
-    ? `<button type="button" class="btn btn-sm btn-ghost" onclick="openRouteById(${card.route_id})">View Route Map</button>`
-    : "";
-
-  const liveBtn = card.route_number
-    ? `<button type="button" class="btn btn-sm btn-primary" onclick="openTrackingForRouteNumber('${escapeHtml(card.route_number)}')">View Live Map</button>`
-    : `<button type="button" class="btn btn-sm btn-primary" onclick="navigateTo('tracking')">View Live Map</button>`;
-
-  const destHtml = card.destination
-    ? `<div class="trk-kv"><small>Destination</small><strong>${escapeHtml(card.destination)}</strong></div>`
-    : "";
-
-  const interHtml = (card.intermediate_stops || []).length
-    ? `<div class="trk-kv"><small>Verified Intermediate Stops (${card.intermediate_stops.length})</small><strong>${card.intermediate_stops.map((nm) => escapeHtml(nm)).join(" → ")}</strong></div>`
-    : "";
-
-  const refreshBtn = card.route_number
-    ? `<button type="button" class="btn btn-sm btn-ghost" onclick="sendAssistantQuery('Where is bus ${escapeHtml(card.route_number)} now?')">Refresh Status</button>`
-    : "";
-
+    )
+    .join("");
   return `
     <div class="trk-card">
-      <div class="trk-card-head">
-        <div>
-          <div class="trk-card-title">${escapeHtml(card.route_title)}</div>
-          <div class="trk-card-sub">
-            ${bus.bus_number ? `Bus: ${escapeHtml(bus.bus_number)} • ` : ""}${escapeHtml(routeDist)}
-          </div>
-        </div>
-        <span class="badge badge-${escapeHtml(status)}">${escapeHtml(status)}</span>
+      <div class="trk-card-header">
+        <strong>${escapeHtml(card.title || "Scheduled Timetable")}</strong>
+        <span class="badge badge-partially_verified">Scheduled &bull; NOT Live GPS</span>
       </div>
-      <div class="trk-card-grid">
-        <div class="trk-kv"><small>Boarding Location</small><strong>${escapeHtml(card.boarding_location || "—")}</strong></div>
-        <div class="trk-kv"><small>Platform Information</small><strong>${escapeHtml(card.platform_info || "Data not yet verified")}</strong></div>
-        ${destHtml}
-        ${interHtml}
-      </div>
-      ${distNote}
-      ${gpsSection}
-      ${setupHtml}
-      <div class="trk-note">${escapeHtml(card.historical_note || "")}</div>
-      <div class="trk-actions">
-        ${liveBtn}
-        ${routeBtn}
-        ${refreshBtn}
-        ${gmapsLink}
+      ${rows || '<div class="muted" style="font-size:0.84rem;">No upcoming published departures found.</div>'}
+      <div class="trk-card-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-sm btn-primary" onclick="openTimetableForRoute(${card.route_id || "null"})">Open Full Timetable &amp; ETA</button>
       </div>
     </div>`;
 }
 
-function openTrackingForRouteNumber(routeNum) {
-  const filter = document.getElementById("trk-route-filter");
-  if (filter) filter.value = String(routeNum);
-  appState.trackingMode = "real";
-  navigateTo("tracking");
+function renderEtaCardHtml(eta) {
+  if (!eta || !eta.next_bus) return "";
+  const nb = eta.next_bus;
+  return `
+    <div class="trk-card">
+      <div class="trk-card-header">
+        <strong>Route ${escapeHtml(eta.route.route_number)} &bull; ${escapeHtml(nb.bus_number)}</strong>
+        <span class="badge badge-partially_verified">Scheduled ETA</span>
+      </div>
+      <div class="trk-card-grid">
+        <div><small>Board (${escapeHtml(eta.boarding_stop.name)})</small><strong>${escapeHtml(nb.boarding_departure)}</strong></div>
+        <div><small>Wait Time</small><strong>${nb.waiting_time_min} min</strong></div>
+        <div><small>Arrive (${escapeHtml(eta.destination_stop.name)})</small><strong>${escapeHtml(nb.destination_arrival)}</strong></div>
+        <div><small>Journey Duration</small><strong>${nb.journey_duration_min} min</strong></div>
+      </div>
+      <div class="trk-card-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-sm btn-primary" onclick="openTimetableForRoute(${eta.route.id})">View All Trips</button>
+      </div>
+    </div>`;
+}
+
+function openTimetableForRoute(routeId) {
+  if (routeId) appState.timetableRouteId = Number(routeId);
+  navigateTo("timetable");
 }
 
 function appendChatMessage(sender, text, meta = "", extraHtml = "") {
@@ -445,117 +379,32 @@ async function sendAssistantQuery(message) {
     });
 
     const meta = `MYSURU TRANSIT Assistant • ${res.intent || "info"} • ${res.engine === "ai_api" ? "AI" : "Rule-based NLP"}`;
-    const cardHtml = res.tracking_card ? renderTrackingCardHtml(res.tracking_card) : "";
+    const cardHtml = res.eta_card
+      ? renderEtaCardHtml(res.eta_card)
+      : (res.timetable_card ? renderTimetableCardHtml(res.timetable_card) : "");
     appendChatMessage("bot", res.reply, meta, cardHtml);
 
     const mapStops = res.map_stops || [];
-    const livePt = res.live_bus_point || null;
     const cap = document.getElementById("assistant-map-caption");
-
-    if (typeof mtGoogleMaps !== "undefined" && mtGoogleMaps.loaded && (mapStops.length || livePt)) {
-      const gInst = ensureGoogleMap("assistant-map");
-      if (gInst) {
-        clearGoogleOverlays(gInst);
-        const bounds = new google.maps.LatLngBounds();
-        const pathPts = [];
-        mapStops.forEach((s, idx) => {
-          if (s.latitude === null || s.longitude === null) return;
-          const pos = { lat: s.latitude, lng: s.longitude };
-          bounds.extend(pos);
-          pathPts.push(pos);
-          const m = new google.maps.Marker({
-            position: pos,
-            map: gInst.map,
-            label: { text: String(s.sequence_no || idx + 1), color: "#ffffff", fontSize: "10px", fontWeight: "bold" },
-            title: s.name,
-          });
-          m.addListener("click", () => {
-            gInst.infoWindow.setContent(`<strong>#${idx + 1} ${escapeHtml(s.name)}</strong>${s.facilities ? "<br/>" + escapeHtml(s.facilities) : ""}`);
-            gInst.infoWindow.open(gInst.map, m);
-          });
-          gInst.overlays.push(m);
-        });
-        if (pathPts.length >= 2) {
-          let lineCoords = pathPts;
-          if (res.route && res.route.id) {
-            try {
-              const geo = await apiRequest(`/api/routes/${res.route.id}/geometry`);
-              if (geo && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
-                lineCoords = geo.coordinates.map((p) => ({ lat: p[0], lng: p[1] }));
-              }
-            } catch (_e) {}
-          }
-          const poly = new google.maps.Polyline({ path: lineCoords, strokeColor: "#0b2545", strokeWeight: 5, strokeOpacity: 0.9, map: gInst.map });
-          gInst.overlays.push(poly);
-        }
-        if (livePt && livePt.latitude !== null && livePt.longitude !== null) {
-          const bPos = { lat: livePt.latitude, lng: livePt.longitude };
-          bounds.extend(bPos);
-          const bm = new google.maps.Marker({
-            position: bPos,
-            map: gInst.map,
-            label: { text: String(livePt.route_number || "BUS"), color: "#ffffff", fontWeight: "bold", fontSize: "11px" },
-            title: `${livePt.bus_number} (${livePt.status_label})`,
-          });
-          bm.addListener("click", () => {
-            gInst.infoWindow.setContent(`<strong>${escapeHtml(livePt.bus_number)} (${escapeHtml(livePt.status_label)})</strong><br/>Updated: ${escapeHtml(livePt.last_updated || "—")}`);
-            gInst.infoWindow.open(gInst.map, bm);
-          });
-          gInst.overlays.push(bm);
-          gInst.map.setCenter(bPos);
-          gInst.map.setZoom(14);
-          cap.textContent = `Showing ${livePt.status_label} GPS position on Google Maps for ${livePt.bus_number}.`;
-        } else {
-          gInst.map.fitBounds(bounds);
-          cap.textContent = res.intent === "tracking"
-            ? `Showing verified route map on Google Maps (${mapStops.length} stops). No live GPS signal available.`
-            : `Showing ${mapStops.length} stop(s) on Google Maps.`;
-        }
-        return;
-      }
-    }
-
     const mapObj = ensureMap("assistant", "assistant-map");
-    if (mapObj && (mapStops.length || livePt)) {
+    if (mapObj && mapStops.length) {
       const pts = [];
       mapStops.forEach((s, idx) => {
         if (s.latitude === null || s.longitude === null) return;
         const pt = [s.latitude, s.longitude];
         pts.push(pt);
         const role = idx === 0 ? "start" : idx === mapStops.length - 1 && mapStops.length > 1 ? "end" : "mid";
-        const roleLbl = role === "start" ? "Start Stop" : role === "end" ? "Destination" : "Stop";
         L.marker(pt, { icon: createNumberedStopIcon(s.sequence_no || idx + 1, role) })
           .addTo(mapObj.layerGroup)
-          .bindPopup(`<strong>#${idx + 1} ${escapeHtml(s.name)}</strong> (${roleLbl})${s.facilities ? "<br/>" + escapeHtml(s.facilities) : ""}`);
+          .bindPopup(`<strong>#${idx + 1} ${escapeHtml(s.name)}</strong>${s.facilities ? "<br/>" + escapeHtml(s.facilities) : ""}`);
       });
       if (pts.length >= 2) {
         const rid = res.route && res.route.id ? res.route.id : null;
-        await drawRoadPolyline(mapObj, (res.intent === "route_info" || res.intent === "tracking") ? rid : null, pts, "#0b2545");
+        await drawRoadPolyline(mapObj, res.intent === "route_info" ? rid : null, pts, "#0b2545");
       } else if (pts.length === 1) {
         mapObj.map.setView(pts[0], 15);
       }
-
-      if (livePt && livePt.latitude !== null && livePt.longitude !== null) {
-        const busIcon = L.divIcon({
-          className: livePt.status_label === "LIVE" ? "bus-pin-live" : "bus-pin-sim",
-          html: escapeHtml(livePt.route_number || "BUS"),
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
-        });
-        L.marker([livePt.latitude, livePt.longitude], { icon: busIcon, zIndexOffset: 1200 })
-          .addTo(mapObj.layerGroup)
-          .bindPopup(
-            `<strong>${escapeHtml(livePt.bus_number)} (${escapeHtml(livePt.status_label)})</strong><br/>` +
-            `Route ${escapeHtml(livePt.route_number)}<br/>Updated: ${escapeHtml(livePt.last_updated || "—")}`
-          )
-          .openPopup();
-        mapObj.map.setView([livePt.latitude, livePt.longitude], 14);
-        cap.textContent = `Showing ${livePt.status_label} GPS position for ${livePt.bus_number} (Route ${livePt.route_number}).`;
-      } else if (pts.length) {
-        cap.textContent = res.intent === "tracking"
-          ? `Showing verified route map (${pts.length} stops). No live GPS signal is currently available.`
-          : `Showing ${pts.length} stop(s) on map.`;
-      }
+      if (cap) cap.textContent = `Showing ${pts.length} mapped stop(s). All times are scheduled timetables (not live GPS).`;
     } else if (cap) {
       cap.textContent = "Ask about a route, journey, or stop to display it on the map.";
     }
@@ -565,768 +414,185 @@ async function sendAssistantQuery(message) {
 }
 
 // ---------------------------------------------------------------------------
-// View 3: Live Bus Tracking Dashboard
+// View 3: Bus Timetable & Scheduled ETA (Replaces Live GPS Tracking)
 // ---------------------------------------------------------------------------
 
-function stopTrackingPolling() {
-  if (appState.trackingTimer) {
-    clearInterval(appState.trackingTimer);
-    appState.trackingTimer = null;
-  }
-  if (appState.phoneDemoTimer) {
-    clearInterval(appState.phoneDemoTimer);
-    appState.phoneDemoTimer = null;
-  }
-}
-
-function startTrackingPolling() {
-  stopTrackingPolling();
-  // Poll genuine live GPS every 5 seconds without reloading the page
-  appState.trackingTimer = setInterval(() => {
-    if (appState.trackingMode === "real") {
-      loadLiveTracking();
-    }
-  }, 5000);
-  // Poll Phone-as-GPS Demo Feed every 5 seconds for smooth marker movement
-  appState.phoneDemoTimer = setInterval(() => {
-    if (appState.trackingMode === "real") {
-      loadPhoneDemoTracking();
-    }
-  }, 5000);
-}
-
-function clearLiveBusMarkers() {
-  if (appState.maps.tracking) {
-    Object.values(appState.liveBusMarkers).forEach((m) => appState.maps.tracking.map.removeLayer(m));
-    if (appState.liveRouteOverlay) {
-      appState.liveRouteOverlay.clearLayers();
-    }
-  }
-  appState.liveBusMarkers = {};
-  appState.liveHasCentered = false;
-}
-
-async function selectLiveBus(busId, routeId) {
-  appState.selectedLiveBusId = Number(busId);
-  const mapObj = appState.maps.tracking;
-  if (!mapObj) return;
-
-  const bus = (appState.liveBuses || []).find((b) => Number(b.bus_id) === Number(busId));
-  if (bus && bus.latitude !== null && bus.longitude !== null) {
-    mapObj.map.setView([bus.latitude, bus.longitude], 14.5);
-    const marker = appState.liveBusMarkers[String(busId)];
-    if (marker) marker.openPopup();
-  }
-
-  // Overlay assigned route road path + numbered stops on tracking map
-  if (!appState.liveRouteOverlay) {
-    appState.liveRouteOverlay = L.layerGroup().addTo(mapObj.map);
-  } else {
-    appState.liveRouteOverlay.clearLayers();
-  }
-  const targetRouteId = routeId || (bus && bus.route_id);
-  if (!targetRouteId) return;
+async function initTimetablePage() {
   try {
-    const detail = await apiRequest(`/api/routes/${targetRouteId}`);
-    const stops = detail.stops || [];
-    const pts = [];
-    stops.forEach((s, idx) => {
-      if (s.latitude === null || s.longitude === null) return;
-      pts.push([s.latitude, s.longitude]);
-      const role = idx === 0 ? "start" : idx === stops.length - 1 && stops.length > 1 ? "end" : "mid";
-      L.marker([s.latitude, s.longitude], { icon: createNumberedStopIcon(s.sequence_no, role) })
-        .addTo(appState.liveRouteOverlay)
-        .bindPopup(`<strong>#${s.sequence_no} ${escapeHtml(s.name)}</strong><br/>Route ${escapeHtml(detail.route.route_number)}`);
-    });
-    const fakeObj = { map: mapObj.map, layerGroup: appState.liveRouteOverlay };
-    if (pts.length >= 2) {
-      let coords = pts;
-      try {
-        const geo = await apiRequest(`/api/routes/${targetRouteId}/geometry`);
-        if (geo && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
-          coords = geo.coordinates;
-        }
-      } catch (_e) {}
-      L.polyline(coords, { color: "#0b2545", weight: 4, opacity: 0.72 }).addTo(fakeObj.layerGroup);
-    }
-  } catch (_err) {}
-}
-
-function showPassengerOnTrackingMap() {
-  const mapObj = ensureMap("tracking", "tracking-map");
-  if (!mapObj || !navigator.geolocation) {
-    setStatusBox("tracking-mode-banner", "Geolocation is not supported by your browser.", "warning");
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const latlng = [pos.coords.latitude, pos.coords.longitude];
-      if (appState.passengerMarker) {
-        appState.passengerMarker.setLatLng(latlng);
-      } else {
-        appState.passengerMarker = L.circleMarker(latlng, {
-          radius: 9,
-          color: "#1d4ed8",
-          fillColor: "#3b82f6",
-          fillOpacity: 0.92,
-          weight: 2,
-        })
-          .addTo(mapObj.map)
-          .bindPopup("<strong>Your Current Location</strong>");
-      }
-      mapObj.map.setView(latlng, 14);
-      appState.passengerMarker.openPopup();
-    },
-    () => setStatusBox("tracking-mode-banner", "Location permission denied. Enable GPS to view your position.", "warning"),
-    { enableHighAccuracy: true, timeout: 10000 }
-  );
-}
-
-function clearPhoneDemoMarkers() {
-  if (appState.maps.tracking) {
-    Object.values(appState.phoneDemoMarkers).forEach((m) => {
-      appState.maps.tracking.map.removeLayer(m);
-    });
-  }
-  appState.phoneDemoMarkers = {};
-  appState.phoneDemoHasCentered = false;
-}
-
-function normalizeRouteKey(val) {
-  const m = String(val || "").match(/(\d+)/);
-  return m ? m[1] : String(val || "").trim();
-}
-
-function renderTrackingTable() {
-  const tbody = document.getElementById("tracking-tbody");
-  if (!tbody) return;
-  const searchVal = (document.getElementById("trk-search-input")?.value || "").trim().toLowerCase();
-  const buses = (appState.liveBuses || []).filter((b) => {
-    if (!searchVal) return true;
-    const hay = `${b.bus_number} ${b.route_number} ${b.route_name || ""} ${b.destination || ""}`.toLowerCase();
-    return hay.includes(searchVal);
-  });
-  const demoByRoute = {};
-  (appState.phoneDemoFeeds || []).forEach((f) => {
-    const key = normalizeRouteKey(f.route_number || f.route_id);
-    // Treat phone-demo record within 30s as Active
-    if (key && (f.age_seconds === undefined || f.age_seconds <= 30 || f.signal_status === "active")) {
-      demoByRoute[key] = f;
-    } else if (key && f.signal_status === "stale") {
-      demoByRoute[key] = f;
-    }
-  });
-
-  if (!buses.length && !Object.keys(demoByRoute).length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="muted">No buses registered for this filter.</td></tr>';
-    return;
-  }
-
-  const matchedDemoKeys = new Set();
-  const rowsHtml = buses.map((b) => {
-    const rKey = normalizeRouteKey(b.route_number);
-    const hasRealFix = b.signal_status === "active" || b.signal_status === "stale";
-    const demo = !hasRealFix ? demoByRoute[rKey] : null;
-
-    if (demo) {
-      matchedDemoKeys.add(rKey);
-      const isRecent = demo.age_seconds === undefined ? demo.signal_status === "active" : demo.age_seconds <= 30;
-      const lat = Number(demo.lat ?? demo.latitude);
-      const lng = Number(demo.lng ?? demo.longitude);
-      const speedVal = demo.speed ?? demo.speed_kmh;
-      const speedStr = speedVal !== null && speedVal !== undefined ? `${Number(speedVal).toFixed(1)} km/h` : "—";
-      const nearestName = demo.location_context && demo.location_context.nearest_stop_name
-        ? `${escapeHtml(demo.location_context.nearest_stop_name)} — `
-        : "";
-      const eta =
-        demo.location_context && demo.location_context.eta_to_next_stop_min !== null
-          ? `${demo.location_context.eta_to_next_stop_min} min to ${escapeHtml(demo.location_context.next_stop_name || "stop")}`
-          : "—";
-      const statusBadge = isRecent
-        ? '<span class="badge badge-active">Active</span>'
-        : '<span class="badge badge-stale">stale</span>';
-      return `
-        <tr class="phone-demo-row" style="background:#f5f7ff;">
-          <td><strong>${escapeHtml(b.bus_number)}</strong><br/><span class="badge badge-phone-demo">Demo GPS (Phone Feed)</span></td>
-          <td>${escapeHtml(b.route_number)}${demo.direction ? `<br/><small class="muted">${escapeHtml(demo.direction)}</small>` : ""}</td>
-          <td>${nearestName}${lat.toFixed(5)}, ${lng.toFixed(5)}<br/><small class="muted">Demo GPS (Phone Feed)${demo.accuracy_m !== null && demo.accuracy_m !== undefined ? ` &bull; &plusmn;${Math.round(demo.accuracy_m)} m` : ""}</small></td>
-          <td>${speedStr}</td>
-          <td>${escapeHtml(demo.last_updated || demo.updated_at || "—")}</td>
-          <td>${statusBadge}</td>
-          <td>${eta}</td>
-        </tr>`;
-    }
-
-    const loc = b.location_context
-      ? `${escapeHtml(b.location_context.nearest_stop_name)} (${b.latitude.toFixed(4)}, ${b.longitude.toFixed(4)})`
-      : "Live GPS unavailable";
-    const accTxt = b.accuracy_m !== null && b.accuracy_m !== undefined ? `<br/><small class="muted">&plusmn;${Math.round(b.accuracy_m)} m accuracy</small>` : "";
-    const navLink = b.latitude !== null && b.longitude !== null
-      ? `<br/><a href="https://www.google.com/maps/dir/?api=1&destination=${b.latitude},${b.longitude}" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem;">Navigate in Google Maps</a>`
-      : "";
-    const speed = b.speed_kmh !== null ? `${b.speed_kmh.toFixed(1)} km/h` : "—";
-    const eta =
-      b.location_context && b.location_context.eta_to_next_stop_min !== null
-        ? `${b.location_context.eta_to_next_stop_min} min to ${escapeHtml(b.location_context.next_stop_name || "stop")}`
-        : "—";
-    const lbl = b.status_label || (b.signal_status === "active" ? "LIVE" : b.signal_status === "stale" ? "STALE" : "OFFLINE");
-    return `
-      <tr style="cursor:pointer;" onclick="selectLiveBus(${b.bus_id}, ${b.route_id || 'null'})" title="Click to focus bus & show route">
-        <td><strong>${escapeHtml(b.bus_number)}</strong><br/><small class="muted">REAL</small></td>
-        <td>${escapeHtml(b.route_number)}${b.route_number === "201" ? '<br/><small class="muted">Chamundi Betta</small>' : (b.direction ? `<br/><small class="muted">${escapeHtml(b.direction)}</small>` : "")}</td>
-        <td>${loc}${accTxt}${navLink}</td>
-        <td>${speed}</td>
-        <td>${escapeHtml(b.last_updated || "No signal")}</td>
-        <td><span class="badge badge-${escapeHtml(lbl)}">${escapeHtml(lbl)}</span></td>
-        <td>${eta}</td>
-      </tr>`;
-  });
-
-  // Also include any phone-demo route that has no placeholder row in `buses`
-  Object.keys(demoByRoute).forEach((k) => {
-    if (matchedDemoKeys.has(k)) return;
-    const demo = demoByRoute[k];
-    const lat = Number(demo.lat ?? demo.latitude);
-    const lng = Number(demo.lng ?? demo.longitude);
-    const speedVal = demo.speed ?? demo.speed_kmh;
-    const isRecent = demo.age_seconds === undefined ? demo.signal_status === "active" : demo.age_seconds <= 30;
-    rowsHtml.unshift(`
-      <tr class="phone-demo-row" style="background:#f5f7ff;">
-        <td><strong>${escapeHtml(demo.bus_label)}</strong><br/><span class="badge badge-phone-demo">Demo GPS (Phone Feed)</span></td>
-        <td>${escapeHtml(demo.route_number)}<br/><small class="muted">${escapeHtml(demo.direction || "")}</small></td>
-        <td>${lat.toFixed(5)}, ${lng.toFixed(5)}<br/><small class="muted">Demo GPS (Phone Feed)</small></td>
-        <td>${speedVal !== null && speedVal !== undefined ? Number(speedVal).toFixed(1) + " km/h" : "—"}</td>
-        <td>${escapeHtml(demo.last_updated || demo.updated_at || "—")}</td>
-        <td><span class="badge ${isRecent ? "badge-active" : "badge-stale"}">${isRecent ? "Active" : "stale"}</span></td>
-        <td>—</td>
-      </tr>`);
-  });
-
-  tbody.innerHTML = rowsHtml.join("");
-}
-
-function renderPhoneDemoRows(_feeds) {
-  renderTrackingTable();
-}
-
-async function loadPhoneDemoTracking() {
-  if (appState.trackingMode !== "real") return;
-  const filter = document.getElementById("trk-route-filter").value;
-  const qs = filter ? `?route_number=${encodeURIComponent(filter)}` : "";
-  const banner = document.getElementById("phone-demo-banner");
-  try {
-    const data = await apiRequest(`/api/tracking/phone-demo${qs}`);
-    const feeds = data.feeds || [];
-    appState.phoneDemoFeeds = feeds;
-
-    if (banner) {
-      if (feeds.length) {
-        banner.classList.remove("hidden");
-        banner.innerHTML =
-          `<strong>Demo GPS (Phone Feed):</strong> Showing ${feeds.length} active phone-transmitted route marker(s) (refreshes every 3s). ` +
-          `This is a demonstration feed — official KSRTC live GPS remains separate above.`;
-      } else {
-        banner.classList.add("hidden");
-        banner.innerHTML = "";
-      }
-    }
-
-    renderPhoneDemoRows(feeds);
-
-    const mapObj = appState.maps.tracking;
-    if (!mapObj) return;
-
-    const seenRoutes = new Set();
-    const pts = [];
-    feeds.forEach((f) => {
-      const key = `${f.route_number}`;
-      seenRoutes.add(key);
-      const latlng = [f.latitude, f.longitude];
-      pts.push(latlng);
-      const popupHtml =
-        `<strong>Demo GPS (Phone Feed)</strong><br/>` +
-        `Route ${escapeHtml(f.route_number)} (${escapeHtml(f.direction)}) &bull; ${escapeHtml(f.bus_label)}<br/>` +
-        `Coords: ${f.latitude.toFixed(5)}, ${f.longitude.toFixed(5)}<br/>` +
-        `Speed: ${f.speed_kmh !== null ? f.speed_kmh.toFixed(1) + " km/h" : "—"}<br/>` +
-        `Updated: ${escapeHtml(f.last_updated || "—")} (${escapeHtml(f.signal_status)})`;
-
-      if (appState.phoneDemoMarkers[key]) {
-        // Smoothly move existing marker every 3 seconds without flickering
-        appState.phoneDemoMarkers[key].setLatLng(latlng);
-        appState.phoneDemoMarkers[key].setPopupContent(popupHtml);
-      } else {
-        const icon = L.divIcon({
-          className: "bus-pin-phone",
-          html: escapeHtml(f.route_number),
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
-        });
-        appState.phoneDemoMarkers[key] = L.marker(latlng, {
-          icon,
-          zIndexOffset: 1200,
-        })
-          .addTo(mapObj.map)
-          .bindPopup(popupHtml);
-      }
-    });
-
-    // Remove markers whose demo feed stopped/expired
-    Object.keys(appState.phoneDemoMarkers).forEach((key) => {
-      if (!seenRoutes.has(key)) {
-        mapObj.map.removeLayer(appState.phoneDemoMarkers[key]);
-        delete appState.phoneDemoMarkers[key];
-      }
-    });
-
-    if (pts.length && !appState.phoneDemoHasCentered) {
-      appState.phoneDemoHasCentered = true;
-      if (pts.length === 1) {
-        mapObj.map.setView(pts[0], 15);
-      } else {
-        mapObj.map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
-      }
-    }
-  } catch (_err) {
-    // Keep UI stable if transient poll fails
-  }
-}
-
-async function initTrackingPage() {
-  await refreshAllRoutes();
-  const simSel = document.getElementById("sim-route-select");
-  if (simSel) {
-    simSel.innerHTML = appState.routes
-      .map((r) => `<option value="${r.id}">Route ${escapeHtml(r.route_number)} (${escapeHtml(r.direction)})</option>`)
+    const routes = await refreshAllRoutes();
+    const sel = document.getElementById("tt-eta-route");
+    if (!sel) return;
+    sel.innerHTML = routes
+      .map(
+        (r) => `<option value="${r.id}">Route ${escapeHtml(r.route_number)} (${escapeHtml(r.direction)}) — ${escapeHtml(r.start_point)} → ${escapeHtml(r.destination)}</option>`
+      )
       .join("");
-  }
-  ensureMap("tracking", "tracking-map");
-  setTrackingMode(appState.trackingMode);
-}
 
-function setTrackingMode(mode) {
-  appState.trackingMode = mode === "simulated" ? "simulated" : "real";
-  const isReal = appState.trackingMode === "real";
-
-  document.getElementById("btn-mode-real").className = `btn ${isReal ? "btn-primary" : "btn-ghost"}`;
-  document.getElementById("btn-mode-sim").className = `btn ${!isReal ? "btn-primary" : "btn-ghost"}`;
-  document.getElementById("real-controls-bar").classList.toggle("hidden", !isReal);
-  document.getElementById("sim-controls-bar").classList.toggle("hidden", isReal);
-
-  if (isReal) {
-    stopRouteSimulation(true);
-    document.getElementById("tracking-map-title").textContent = "Live GPS Map (REAL GPS Mode)";
-    document.getElementById("tracking-table-title").textContent = "Registered Fleet & GPS Status (REAL)";
-    loadLiveTracking().then(() => loadPhoneDemoTracking());
-    startTrackingPolling();
-  } else {
-    stopTrackingPolling();
-    clearPhoneDemoMarkers();
-    clearLiveBusMarkers();
-    const banner = document.getElementById("phone-demo-banner");
-    if (banner) banner.classList.add("hidden");
-    document.getElementById("tracking-map-title").textContent = "Simulated GPS Map (SIMULATED Mode)";
-    document.getElementById("tracking-table-title").textContent = "Simulated Bus Status (SIMULATED GPS)";
-    setStatusBox(
-      "tracking-mode-banner",
-      "<strong>SIMULATED GPS TRACKING:</strong> Virtual bus moves smoothly along verified Mysuru route coordinates. Completely separate from REAL GPS data.",
-      "warning",
-      true
-    );
-    prepareRouteSimulation();
-  }
-}
-
-async function loadLiveTracking() {
-  const filter = document.getElementById("trk-route-filter").value;
-  const qs = filter ? `?route_number=${encodeURIComponent(filter)}` : "";
-  try {
-    const data = await apiRequest(`/api/tracking/live${qs}`);
-    appState.liveBuses = data.buses || [];
-    document.getElementById("trk-active-cnt").textContent = data.active_buses;
-    document.getElementById("trk-stale-cnt").textContent = data.stale_buses;
-    document.getElementById("trk-unavail-cnt").textContent = data.unavailable_buses;
-    document.getElementById("trk-checked-at").textContent = data.checked_at || "—";
-
-    if (data.overall_status === "LIVE") {
-      setStatusBox(
-        "tracking-mode-banner",
-        `<strong>LIVE GPS:</strong> ${escapeHtml(data.summary_message)} Provider: ${escapeHtml(data.provider_name)}.`,
-        "success",
-        true
-      );
-    } else if (data.overall_status === "STALE") {
-      setStatusBox(
-        "tracking-mode-banner",
-        `<strong>STALE GPS:</strong> ${escapeHtml(data.summary_message)}`,
-        "warning",
-        true
-      );
-    } else if (data.overall_status === "OFFLINE") {
-      setStatusBox(
-        "tracking-mode-banner",
-        `<strong>OFFLINE:</strong> ${escapeHtml(data.summary_message)} Open <em>Bus Driver GPS Tracker</em> or push from an authorised GPS device.`,
-        "warning",
-        true
-      );
-    } else {
-      const missingHtml = (data.missing_config || []).length
-        ? `<br/><small><strong>Missing configuration:</strong> ${data.missing_config.map((m) => escapeHtml(m)).join(" • ")}</small>`
-        : "";
-      setStatusBox(
-        "tracking-mode-banner",
-        `<strong>UNCONFIGURED:</strong> ${escapeHtml(data.summary_message)}${missingHtml}`,
-        "warning",
-        true
-      );
+    // Default to requested route or Route 303 (which has full sample timetable data)
+    let chosenId = appState.timetableRouteId;
+    if (!chosenId || !routes.some((r) => Number(r.id) === Number(chosenId))) {
+      const r303 = routes.find((r) => r.route_number === "303" && r.direction === "Outbound");
+      chosenId = r303 ? r303.id : (routes[0] ? routes[0].id : null);
     }
-
-    const buses = appState.liveBuses;
-    renderTrackingTable();
-
-    // Render live bus markers using Google Maps JS API if configured, else Leaflet fallback
-    if (typeof mtGoogleMaps !== "undefined" && mtGoogleMaps.loaded) {
-      const gInst = ensureGoogleMap("tracking-map");
-      if (gInst) {
-        const seenBusIds = new Set();
-        const bounds = new google.maps.LatLngBounds();
-        let hasPoint = false;
-        buses.forEach((b) => {
-          if (b.latitude === null || b.longitude === null) return;
-          hasPoint = true;
-          const key = String(b.bus_id);
-          seenBusIds.add(key);
-          const pos = { lat: b.latitude, lng: b.longitude };
-          bounds.extend(pos);
-          const lbl = b.status_label || "OFFLINE";
-          const content =
-            `<strong>${escapeHtml(b.bus_number)} (Route ${escapeHtml(b.route_number)})</strong><br/>` +
-            `${escapeHtml(b.route_name || "")}<br/>Status: <strong>${escapeHtml(lbl)}</strong><br/>` +
-            `Speed: ${b.speed_kmh !== null ? b.speed_kmh.toFixed(1) + " km/h" : "—"}<br/>` +
-            `Last update: ${escapeHtml(b.last_updated || "N/A")}`;
-          if (gInst.busMarkers[key]) {
-            smoothMoveGoogleMarker(gInst.busMarkers[key], b.latitude, b.longitude, 700);
-          } else {
-            const m = new google.maps.Marker({
-              position: pos,
-              map: gInst.map,
-              label: { text: String(b.route_number), color: "#ffffff", fontWeight: "bold", fontSize: "11px" },
-              title: `${b.bus_number} (Route ${b.route_number})`,
-            });
-            m.addListener("click", () => {
-              gInst.infoWindow.setContent(content);
-              gInst.infoWindow.open(gInst.map, m);
-            });
-            gInst.busMarkers[key] = m;
-          }
-        });
-        Object.keys(gInst.busMarkers).forEach((k) => {
-          if (!seenBusIds.has(k)) {
-            gInst.busMarkers[k].setMap(null);
-            delete gInst.busMarkers[k];
-          }
-        });
-        if (hasPoint && !appState.liveHasCentered) {
-          appState.liveHasCentered = true;
-          gInst.map.fitBounds(bounds);
-        }
-      }
-    } else {
-      const mapObj = appState.maps.tracking || ensureMap("tracking", "tracking-map");
-      if (mapObj) {
-        const seenBusIds = new Set();
-        const pts = [];
-        buses.forEach((b) => {
-          if (b.latitude === null || b.longitude === null) return;
-          const key = String(b.bus_id);
-          seenBusIds.add(key);
-          const latlng = [b.latitude, b.longitude];
-          pts.push(latlng);
-          const lbl = b.status_label || (b.signal_status === "active" ? "LIVE" : "STALE");
-          const popupHtml =
-            `<strong>${escapeHtml(b.bus_number)} (Route ${escapeHtml(b.route_number)})</strong><br/>` +
-            (b.route_name ? `${escapeHtml(b.route_name)}<br/>` : "") +
-            `Status: <strong>${escapeHtml(lbl)}</strong><br/>` +
-            `Coords: ${b.latitude.toFixed(5)}, ${b.longitude.toFixed(5)}<br/>` +
-            `Speed: ${b.speed_kmh !== null ? b.speed_kmh.toFixed(1) + " km/h" : "—"}<br/>` +
-            `Last update: ${escapeHtml(b.last_updated || "N/A")}`;
-
-          if (appState.liveBusMarkers[key]) {
-            appState.liveBusMarkers[key].setLatLng(latlng);
-            appState.liveBusMarkers[key].setPopupContent(popupHtml);
-          } else {
-            const icon = L.divIcon({
-              className: "bus-pin-live",
-              html: escapeHtml(b.route_number),
-              iconSize: [36, 36],
-              iconAnchor: [18, 18],
-            });
-            const marker = L.marker(latlng, { icon, zIndexOffset: 1100 })
-              .addTo(mapObj.map)
-              .bindPopup(popupHtml);
-            marker.on("click", () => selectLiveBus(b.bus_id, b.route_id));
-            appState.liveBusMarkers[key] = marker;
-          }
-        });
-
-        Object.keys(appState.liveBusMarkers).forEach((key) => {
-          if (!seenBusIds.has(key)) {
-            mapObj.map.removeLayer(appState.liveBusMarkers[key]);
-            delete appState.liveBusMarkers[key];
-          }
-        });
-
-        if (pts.length && !appState.liveHasCentered) {
-          appState.liveHasCentered = true;
-          if (pts.length === 1) {
-            mapObj.map.setView(pts[0], 14.5);
-          } else {
-            mapObj.map.fitBounds(pts, { padding: [38, 38], maxZoom: 15 });
-          }
-        }
-      }
-    }
-    if (appState.phoneDemoFeeds.length) {
-      renderTrackingTable();
+    if (chosenId) {
+      sel.value = String(chosenId);
+      await onTimetableRouteChange(chosenId);
     }
   } catch (err) {
-    setStatusBox("tracking-mode-banner", err.message, "error");
+    const resEl = document.getElementById("tt-eta-result");
+    if (resEl) resEl.innerHTML = `<div class="status-box error">${escapeHtml(err.message)}</div>`;
   }
 }
 
-// ---------------------------------------------------------------------------
-// B. SIMULATED GPS TRACKING (Smooth Virtual Bus Along Verified Route Coords)
-// ---------------------------------------------------------------------------
-
-const simState = {
-  route: null,
-  stops: [],
-  coords: [],
-  idx: 0,
-  timer: null,
-  paused: false,
-  running: false,
-  marker: null,
-  googleMarker: null,
-  persistTick: 0,
-};
-
-async function prepareRouteSimulation() {
-  const routeId = document.getElementById("sim-route-select")?.value;
-  if (!routeId) return;
+async function onTimetableRouteChange(routeId) {
+  appState.timetableRouteId = Number(routeId);
+  const fromSel = document.getElementById("tt-eta-from");
+  const toSel = document.getElementById("tt-eta-to");
+  if (!routeId || !fromSel || !toSel) return;
   try {
-    const [detail, geo] = await Promise.all([
-      apiRequest(`/api/routes/${routeId}`),
-      apiRequest(`/api/routes/${routeId}/geometry`),
-    ]);
-    simState.route = detail.route;
-    simState.stops = detail.stops || [];
-    simState.coords = (geo.coordinates && geo.coordinates.length >= 2)
-      ? geo.coordinates
-      : simState.stops.filter((s) => s.latitude !== null && s.longitude !== null).map((s) => [s.latitude, s.longitude]);
-    simState.idx = 0;
-
-    // Render verified route + individual stops
-    if (typeof mtGoogleMaps !== "undefined" && mtGoogleMaps.loaded) {
-      const gInst = ensureGoogleMap("tracking-map");
-      clearGoogleOverlays(gInst);
-      const bounds = new google.maps.LatLngBounds();
-      const pathPts = simState.coords.map((p) => { const pt = { lat: p[0], lng: p[1] }; bounds.extend(pt); return pt; });
-      const poly = new google.maps.Polyline({ path: pathPts, strokeColor: "#0b2545", strokeWeight: 5, strokeOpacity: 0.85, map: gInst.map });
-      gInst.overlays.push(poly);
-      simState.stops.forEach((s, i) => {
-        if (s.latitude === null || s.longitude === null) return;
-        const m = new google.maps.Marker({
-          position: { lat: s.latitude, lng: s.longitude },
-          map: gInst.map,
-          label: { text: String(s.sequence_no), color: "#ffffff", fontSize: "10px", fontWeight: "bold" },
-          title: s.name,
-        });
-        gInst.overlays.push(m);
-      });
-      gInst.map.fitBounds(bounds);
-      simState.googleMarker = null;
-    } else {
-      const mapObj = ensureMap("tracking", "tracking-map");
-      simState.stops.forEach((s, i) => {
-        if (s.latitude === null || s.longitude === null) return;
-        const role = i === 0 ? "start" : i === simState.stops.length - 1 ? "end" : "mid";
-        L.marker([s.latitude, s.longitude], { icon: createNumberedStopIcon(s.sequence_no, role) })
-          .addTo(mapObj.layerGroup)
-          .bindPopup(`<strong>#${s.sequence_no} ${escapeHtml(s.name)}</strong>`);
-      });
-      if (simState.coords.length >= 2) {
-        const poly = L.polyline(simState.coords, { color: "#0b2545", weight: 5, opacity: 0.88 }).addTo(mapObj.layerGroup);
-        mapObj.map.fitBounds(poly.getBounds(), { padding: [28, 28] });
-      }
-      simState.marker = null;
+    const detail = await apiRequest(`/api/routes/${routeId}`);
+    const stops = detail.stops || [];
+    const opts = stops
+      .map((s) => `<option value="${s.stop_id}">${s.sequence_no}. ${escapeHtml(s.name)}</option>`)
+      .join("");
+    fromSel.innerHTML = opts;
+    toSel.innerHTML = opts;
+    if (stops.length >= 2) {
+      fromSel.value = String(stops[0].stop_id);
+      toSel.value = String(stops[stops.length - 1].stop_id);
     }
-
-    const navEl = document.getElementById("sim-gmaps-nav");
-    if (navEl && simState.stops.length) {
-      const last = simState.stops[simState.stops.length - 1];
-      if (last.latitude !== null && last.longitude !== null) {
-        navEl.href = `https://www.google.com/maps/dir/?api=1&destination=${last.latitude},${last.longitude}`;
-        navEl.classList.remove("hidden");
-      }
-    }
-
-    renderSimStatusRow();
-    document.getElementById("sim-progress-text").textContent =
-      `Route ${simState.route.route_number} (${simState.route.direction}) ready: ${simState.stops.length} stops, ${simState.coords.length} verified road points. Click Start.`;
+    document.getElementById("tt-eta-result").innerHTML = "";
+    await loadFullRouteTimetable();
   } catch (err) {
-    setStatusBox("tracking-mode-banner", err.message, "error");
+    document.getElementById("tt-full-container").innerHTML = `<div class="status-box error">${escapeHtml(err.message)}</div>`;
   }
 }
 
-function renderSimStatusRow() {
-  const tbody = document.getElementById("tracking-tbody");
-  if (!tbody || !simState.route || !simState.coords.length) return;
-  const pt = simState.coords[Math.min(simState.idx, simState.coords.length - 1)];
-  const pct = Math.round((simState.idx / Math.max(1, simState.coords.length - 1)) * 100);
-  const spdMult = Number(document.getElementById("sim-speed-select")?.value || 1);
-  const simSpeed = (20 * spdMult).toFixed(1);
-  tbody.innerHTML = `
-    <tr style="background:#fff7ed;">
-      <td><strong>SIM-BUS-${escapeHtml(simState.route.route_number)}</strong><br/><span class="badge badge-SIMULATED">SIMULATED</span></td>
-      <td>Route ${escapeHtml(simState.route.route_number)}<br/><small class="muted">${escapeHtml(simState.route.direction)}</small></td>
-      <td>${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}<br/><small class="muted">Virtual bus (${pct}% along route)</small><br/><a href="https://www.google.com/maps/dir/?api=1&destination=${pt[0]},${pt[1]}" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem;">Navigate in Google Maps</a></td>
-      <td>~${simSpeed} km/h (sim)</td>
-      <td>${new Date().toLocaleTimeString()}</td>
-      <td><span class="badge badge-SIMULATED">${simState.paused ? "PAUSED" : simState.running ? "SIMULATED" : "READY"}</span></td>
-      <td>${pct}% complete</td>
-    </tr>`;
+function resetTimetableTimeNow() {
+  const input = document.getElementById("tt-eta-time");
+  if (input) input.value = "";
 }
 
-function moveSimMarker(pt) {
-  const popup =
-    `<strong>SIMULATED GPS – Demonstration Only</strong><br/>` +
-    `Route ${escapeHtml(simState.route.route_number)} (${escapeHtml(simState.route.direction)})<br/>` +
-    `Coords: ${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}`;
-  if (typeof mtGoogleMaps !== "undefined" && mtGoogleMaps.loaded) {
-    const gInst = ensureGoogleMap("tracking-map");
-    if (!simState.googleMarker) {
-      simState.googleMarker = new google.maps.Marker({
-        position: { lat: pt[0], lng: pt[1] },
-        map: gInst.map,
-        label: { text: "SIM", color: "#ffffff", fontWeight: "bold", fontSize: "10px" },
-        title: `SIM-BUS-${simState.route.route_number} (SIMULATED)`,
-      });
-      gInst.overlays.push(simState.googleMarker);
-    } else {
-      smoothMoveGoogleMarker(simState.googleMarker, pt[0], pt[1], 320);
+async function calculateTimetableEta(event) {
+  event.preventDefault();
+  const routeId = document.getElementById("tt-eta-route").value;
+  const fromId = document.getElementById("tt-eta-from").value;
+  const toId = document.getElementById("tt-eta-to").value;
+  const timeVal = document.getElementById("tt-eta-time").value;
+  const dayVal = document.getElementById("tt-day-filter").value || "All";
+  const out = document.getElementById("tt-eta-result");
+
+  out.innerHTML = '<div class="status-box info">Calculating from database timetable...</div>';
+  const qs = `route_id=${encodeURIComponent(routeId)}&from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}&day=${encodeURIComponent(dayVal)}${timeVal ? `&time=${encodeURIComponent(timeVal)}` : ""}`;
+
+  try {
+    const data = await apiRequest(`/api/timetable/eta?${qs}`);
+    if (!data.has_schedule) {
+      out.innerHTML = `<div class="status-box warning"><strong>No published timetable found:</strong> ${escapeHtml(data.message)}</div>`;
+      return;
     }
-  } else if (appState.maps.tracking) {
-    if (!simState.marker) {
-      const icon = L.divIcon({ className: "bus-pin-sim", html: "SIM", iconSize: [36, 36], iconAnchor: [18, 18] });
-      simState.marker = L.marker(pt, { icon, zIndexOffset: 1300 }).addTo(appState.maps.tracking.layerGroup).bindPopup(popup);
-    } else {
-      simState.marker.setLatLng(pt).setPopupContent(popup);
+    const nb = data.next_bus;
+    const summaryHtml = nb
+      ? `
+        <div class="stats-grid" style="margin-bottom:12px;">
+          <div class="stat-card"><span class="stat-label">Next Bus (Scheduled)</span><span class="stat-value">${escapeHtml(nb.boarding_departure)}</span></div>
+          <div class="stat-card"><span class="stat-label">Waiting Time</span><span class="stat-value">${nb.waiting_time_min} min</span></div>
+          <div class="stat-card"><span class="stat-label">Arrival at Destination</span><span class="stat-value">${escapeHtml(nb.destination_arrival)}</span></div>
+          <div class="stat-card"><span class="stat-label">Journey Duration</span><span class="stat-value">${nb.journey_duration_min} min</span></div>
+          <div class="stat-card"><span class="stat-label">Bus / Trip</span><span class="stat-value" style="font-size:0.95rem;">${escapeHtml(nb.bus_number)}<br/><small class="muted">${escapeHtml(nb.trip_label)}</small></span></div>
+          <div class="stat-card"><span class="stat-label">Operating Days</span><span class="stat-value" style="font-size:0.95rem;">${escapeHtml(nb.operating_days)}</span></div>
+        </div>`
+      : `<div class="status-box warning">${escapeHtml(data.message)}</div>`;
+
+    const tripRows = (data.trips || [])
+      .map(
+        (t) => `
+        <tr class="${t.is_upcoming ? "row-upcoming" : "row-passed"}">
+          <td><strong>${escapeHtml(t.trip_label)}</strong><br/><small class="muted">${escapeHtml(t.bus_number)}</small></td>
+          <td>${escapeHtml(t.boarding_arrival)} / <strong>${escapeHtml(t.boarding_departure)}</strong></td>
+          <td><strong>${escapeHtml(t.destination_arrival)}</strong></td>
+          <td>${t.journey_duration_min} min</td>
+          <td>${t.is_upcoming ? `${t.waiting_time_min} min` : '<span class="muted">Departed</span>'}</td>
+          <td>${escapeHtml(t.operating_days)}</td>
+          <td>${t.is_upcoming ? '<span class="badge badge-active">Upcoming</span>' : '<span class="badge badge-unavailable">Earlier</span>'}</td>
+        </tr>`
+      )
+      .join("");
+
+    out.innerHTML =
+      `<div class="status-box success" style="margin-bottom:12px;"><strong>${escapeHtml(data.schedule_type)}</strong> &bull; ${escapeHtml(data.boarding_stop.name)} &rarr; ${escapeHtml(data.destination_stop.name)}${data.distance_km !== null ? ` (${data.distance_km.toFixed(2)} km)` : ""} &bull; Checked at ${escapeHtml(data.query_time)} IST</div>` +
+      summaryHtml +
+      `<div class="table-scroll"><table class="data-table"><thead><tr><th>Trip / Bus</th><th>Board Arr/Dep</th><th>Dest Arr</th><th>Duration</th><th>Wait</th><th>Days</th><th>Status</th></tr></thead><tbody>${tripRows}</tbody></table></div>`;
+  } catch (err) {
+    out.innerHTML = `<div class="status-box error">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function loadFullRouteTimetable() {
+  const routeId = document.getElementById("tt-eta-route").value;
+  const dayVal = document.getElementById("tt-day-filter").value || "All";
+  const heading = document.getElementById("tt-full-heading");
+  const meta = document.getElementById("tt-full-meta");
+  const chips = document.getElementById("tt-buses-chips");
+  const container = document.getElementById("tt-full-container");
+  const clockBadge = document.getElementById("tt-clock-badge");
+  if (!routeId || !container) return;
+
+  try {
+    const data = await apiRequest(`/api/timetable/${encodeURIComponent(routeId)}?day=${encodeURIComponent(dayVal)}`);
+    heading.textContent = `Route ${data.route.route_number} (${data.route.direction}) — Stop Timetable`;
+    meta.textContent = `${data.route.start_point} → ${data.route.destination} • ${data.trip_count} trip(s) • ${data.schedule_type}`;
+    if (clockBadge) clockBadge.textContent = `Scheduled • ${data.current_day} ${data.current_time} IST`;
+
+    chips.innerHTML = (data.buses || []).length
+      ? `<span class="muted" style="font-size:0.84rem;margin-right:6px;">Assigned Buses:</span>` +
+        data.buses
+          .map((b) => `<span class="badge badge-partially_verified" style="margin-right:6px;">${escapeHtml(b.bus_number)} (${escapeHtml(b.vehicle_type || "City Bus")})</span>`)
+          .join("")
+      : '<span class="muted" style="font-size:0.84rem;">No buses assigned to this route yet.</span>';
+
+    if (!data.has_timetable) {
+      container.innerHTML = '<div class="status-box warning" style="margin:0;">No published stop-level timetable entries have been added for this route and day filter yet. Administrators can add and publish schedules in the Bus Admin Dashboard.</div>';
+      return;
     }
+
+    container.innerHTML = data.trips
+      .map((trip) => {
+        const rows = trip.stops
+          .map(
+            (s) => `
+            <tr class="${s.is_upcoming ? "row-upcoming" : "row-passed"}">
+              <td>${s.sequence_no ?? "—"}</td>
+              <td><strong>${escapeHtml(s.stop_name)}</strong>${s.stop_name_kn ? ` <small class="muted">${escapeHtml(s.stop_name_kn)}</small>` : ""}</td>
+              <td>${escapeHtml(s.arrival_time)}</td>
+              <td><strong>${escapeHtml(s.departure_time)}</strong></td>
+              <td>${s.is_upcoming ? '<span class="badge badge-active">Upcoming</span>' : '<span class="badge badge-unavailable">Passed</span>'}</td>
+            </tr>`
+          )
+          .join("");
+        return `
+          <details class="card" style="margin-bottom:10px;padding:12px 14px;" ${trip.is_upcoming ? "open" : ""}>
+            <summary style="cursor:pointer;font-weight:700;color:var(--navy);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <span>${escapeHtml(trip.trip_label)} &bull; ${escapeHtml(trip.bus_number)} (${escapeHtml(trip.start_time)} &rarr; ${escapeHtml(trip.end_time)})</span>
+              <span class="muted" style="font-weight:600;font-size:0.82rem;">${trip.duration_min !== null ? `${trip.duration_min} min • ` : ""}${escapeHtml(trip.operating_days)}</span>
+            </summary>
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>Bus Stop</th><th>Arrival</th><th>Departure</th><th>Status</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </details>`;
+      })
+      .join("");
+  } catch (err) {
+    container.innerHTML = `<div class="status-box error">${escapeHtml(err.message)}</div>`;
   }
 }
 
-async function startRouteSimulation() {
-  if (!simState.coords.length) await prepareRouteSimulation();
-  if (!simState.coords.length) return;
-  if (simState.timer) clearInterval(simState.timer);
-
-  simState.running = true;
-  simState.paused = false;
-  document.getElementById("sim-start-btn").disabled = true;
-  document.getElementById("sim-pause-btn").disabled = false;
-  document.getElementById("sim-pause-btn").textContent = "Pause";
-  document.getElementById("sim-stop-btn").disabled = false;
-
-  const mult = Number(document.getElementById("sim-speed-select")?.value || 1);
-  const stepMs = Math.max(120, Math.round(600 / mult));
-
-  moveSimMarker(simState.coords[simState.idx]);
-  simState.timer = setInterval(() => {
-    if (simState.paused) return;
-    simState.idx = (simState.idx + 1) % simState.coords.length;
-    const pt = simState.coords[simState.idx];
-    moveSimMarker(pt);
-    renderSimStatusRow();
-    const pct = Math.round((simState.idx / Math.max(1, simState.coords.length - 1)) * 100);
-    document.getElementById("sim-progress-text").textContent =
-      `SIMULATED GPS running on Route ${simState.route.route_number} (${pct}% • point ${simState.idx + 1}/${simState.coords.length})`;
-
-    // Persist periodic sample into isolated simulated_gps_locations table (never touches real GPS)
-    simState.persistTick += 1;
-    if (simState.persistTick % 5 === 0) {
-      fetch("/api/simulation/record", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          route_id: simState.route.id,
-          bus_label: `SIM-BUS-${simState.route.route_number}`,
-          latitude: pt[0],
-          longitude: pt[1],
-          speed_kmh: 20 * mult,
-        }),
-      }).catch(() => {});
-    }
-  }, stepMs);
-}
-
-function togglePauseRouteSimulation() {
-  if (!simState.running) return;
-  simState.paused = !simState.paused;
-  document.getElementById("sim-pause-btn").textContent = simState.paused ? "Resume" : "Pause";
-  renderSimStatusRow();
-}
-
-function stopRouteSimulation(silent = false) {
-  if (simState.timer) { clearInterval(simState.timer); simState.timer = null; }
-  simState.running = false;
-  simState.paused = false;
-  simState.idx = 0;
-  const startBtn = document.getElementById("sim-start-btn");
-  const pauseBtn = document.getElementById("sim-pause-btn");
-  const stopBtn = document.getElementById("sim-stop-btn");
-  if (startBtn) startBtn.disabled = false;
-  if (pauseBtn) { pauseBtn.disabled = true; pauseBtn.textContent = "Pause"; }
-  if (stopBtn) stopBtn.disabled = true;
-  if (simState.route) {
-    fetch("/api/simulation/clear", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ route_id: simState.route.id }),
-    }).catch(() => {});
-  }
-  if (!silent && simState.coords.length) {
-    moveSimMarker(simState.coords[0]);
-    renderSimStatusRow();
-    document.getElementById("sim-progress-text").textContent = "Simulation stopped and reset to starting stop.";
-  }
-}
-
-async function resetRouteSimulation() {
-  stopRouteSimulation(true);
-  await prepareRouteSimulation();
-}
-
-async function runSimulatedTracking(_focus) {
-  await prepareRouteSimulation();
-}
-
-function pickSampleDemoTime() {
-  if (appState.simSampleTime) {
-    document.getElementById("sim-time-input").value = appState.simSampleTime;
-    runSimulatedTracking(true);
-  } else {
-    document.getElementById("sim-time-input").value = "09:15";
-    runSimulatedTracking(true);
-  }
-}
-
-function openTrackingForActiveRoute() {
-  const filter = document.getElementById("trk-route-filter");
-  if (filter && appState.activeRouteNumber) {
-    filter.value = appState.activeRouteNumber;
-  }
-  appState.trackingMode = "real";
-  navigateTo("tracking");
+function openTimetableForActiveRoute() {
+  if (appState.activeRouteId) appState.timetableRouteId = Number(appState.activeRouteId);
+  navigateTo("timetable");
 }
 
 // ---------------------------------------------------------------------------

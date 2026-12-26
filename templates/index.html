@@ -37,7 +37,7 @@
         <nav id="main-nav" class="main-nav" aria-label="Primary Navigation">
           <button class="nav-btn active" data-view="home" data-i18n="navHome" onclick="navigateTo('home')">Home</button>
           <button class="nav-btn" data-view="assistant" data-i18n="navAssistant" onclick="navigateTo('assistant')">Bus Assistant</button>
-          <button class="nav-btn" data-view="tracking" data-i18n="navTracking" onclick="navigateTo('tracking')">Live Bus Tracking</button>
+          <button class="nav-btn" data-view="timetable" data-i18n="navTimetable" onclick="navigateTo('timetable')">Timetable &amp; ETA</button>
           <button class="nav-btn" data-view="routes" data-i18n="navRoutes" onclick="navigateTo('routes')">Route Explorer</button>
           <button class="nav-btn" data-view="suggest" data-i18n="navPlanner" onclick="navigateTo('suggest')">Journey Planner</button>
           <button class="nav-btn" data-view="nearby" data-i18n="navNearby" onclick="navigateTo('nearby')">Nearby Bus Stops</button>
@@ -59,7 +59,7 @@
             <span class="scope-pill" data-i18n="scopePill">Mysuru City Only &bull; Routes 119, 116, 62, 303, 201</span>
             <h2 id="home-heading" data-i18n="heroTitle">Mysuru Public Bus Information &amp; Route Assistance</h2>
             <p class="lead-text" data-i18n="heroLead">
-              Plan local journeys, inspect verified bus stops, ask the bilingual bus assistant, and check genuine GPS tracking status across five supported Mysuru routes.
+              Plan local journeys, inspect mapped bus stops, ask the bilingual bus assistant, and check scheduled timetables &amp; ETA across five supported Mysuru routes.
             </p>
 
             <form class="bus-search-bar" onsubmit="handleHomeRouteSearch(event)">
@@ -81,11 +81,11 @@
             <div class="mini-stats">
               <div class="mini-stat"><span id="stat-route-count">5</span><small data-i18n="statRoutes">Supported Routes</small></div>
               <div class="mini-stat"><span id="stat-stop-count">—</span><small data-i18n="statStops">Mapped Stops</small></div>
-              <div class="mini-stat"><span id="stat-gps-status" class="status-text-warn">Offline</span><small data-i18n="statGps">Live GPS Feed</small></div>
+              <div class="mini-stat"><span id="stat-sched-count">—</span><small data-i18n="statSchedules">Published Trips</small></div>
             </div>
-            <div id="home-gps-notice" class="notice-strip">
-              <strong data-i18n="gpsStatusLabel">GPS Notice:</strong>
-              <span id="home-gps-text">Checking live GPS availability...</span>
+            <div id="home-timetable-notice" class="notice-strip">
+              <strong data-i18n="scheduleNoticeLabel">Timetable Note:</strong>
+              <span id="home-timetable-text">Loading scheduled timetable summary...</span>
             </div>
           </div>
         </div>
@@ -104,10 +104,10 @@
           <span data-i18n="cardAssistantDesc">Ask questions in English or Kannada and get database-backed route answers with maps.</span>
         </button>
 
-        <button class="feature-card" onclick="navigateTo('tracking')">
-          <span class="feature-tag tag-dark" data-i18n="tagGps">GPS Status</span>
-          <strong data-i18n="cardTrackingTitle">Live Bus Tracking</strong>
-          <span data-i18n="cardTrackingDesc">View real GPS signal status, last update time, or clearly labelled demonstration mode.</span>
+        <button class="feature-card" onclick="navigateTo('timetable')">
+          <span class="feature-tag tag-dark" data-i18n="tagTimetable">Scheduled ETA</span>
+          <strong data-i18n="cardTimetableTitle">Timetable &amp; ETA</strong>
+          <span data-i18n="cardTimetableDesc">View scheduled arrival/departure times, waiting time, operating days, and journey duration.</span>
         </button>
 
         <button class="feature-card" onclick="navigateTo('suggest')">
@@ -137,20 +137,20 @@
           <div class="starter-prompts" id="assistant-prompts">
             <span class="muted small-label" data-i18n="tryAsking">Suggested questions:</span>
             <div class="prompt-chips">
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Where is bus 201 now?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Where is bus 116 now?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Track bus 119</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Is bus 62 currently live?</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Show me the Chamundi Betta bus location</button>
-              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">ಚಾಮುಂಡಿ ಬೆಟ್ಟದ ಬಸ್ ಎಲ್ಲಿದೆ?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">When will the next bus arrive on route 303?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">What time does the bus reach Akashvani?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">How long from CBS to KRS Dam?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Which buses operate on route 303?</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">Show me route 201</button>
+              <button type="button" class="prompt-chip" onclick="askSuggestedPrompt(this)">ಮಾರ್ಗ 303 ಮುಂದಿನ ಬಸ್ ಯಾವಾಗ?</button>
             </div>
           </div>
 
           <div id="assistant-messages" class="chat-messages" aria-live="polite">
             <div class="chat-msg bot">
-              <div class="msg-meta">MYSURU TRANSIT Assistant &bull; Rule-based NLP</div>
+              <div class="msg-meta">MYSURU TRANSIT Assistant &bull; Timetable &amp; Route NLP</div>
               <div class="msg-body" data-i18n="assistantWelcome">
-                Welcome! Ask me about routes 119, 116, 62, 303, or 201, stops, schedules, nearest bus stop, or live GPS tracking status in English or Kannada.
+                Welcome! Ask me about routes 119, 116, 62, 303, or 201, scheduled arrival times, next bus ETA, journey duration, buses operating on a route, or your nearest bus stop in English or Kannada.
               </div>
             </div>
           </div>
@@ -175,104 +175,76 @@
       </div>
     </section>
 
-    <!-- VIEW 3: LIVE BUS TRACKING -->
-    <section id="view-tracking" class="view" aria-labelledby="tracking-heading">
+    <!-- VIEW 3: BUS TIMETABLE & SCHEDULED ETA -->
+    <section id="view-timetable" class="view" aria-labelledby="timetable-heading">
       <div class="page-head">
         <div>
-          <h2 id="tracking-heading" data-i18n="trackingTitle">Live Bus Tracking Dashboard</h2>
-          <p class="muted" data-i18n="trackingSubtitle">Displays genuine GPS signals only. Simulated schedule interpolation is strictly separated and labelled.</p>
+          <h2 id="timetable-heading" data-i18n="timetableTitle">Bus Timetable &amp; Scheduled ETA</h2>
+          <p class="muted" data-i18n="timetableSubtitle">All arrival times, waiting times, and durations are calculated strictly from stored bus timetables &mdash; NOT live GPS.</p>
         </div>
-        <div class="mode-switch" role="tablist" aria-label="Tracking Mode">
-          <button type="button" id="btn-mode-real" class="btn btn-primary" onclick="setTrackingMode('real')">A. REAL GPS TRACKING</button>
-          <button type="button" id="btn-mode-sim" class="btn btn-ghost" onclick="setTrackingMode('simulated')">B. SIMULATED GPS TRACKING</button>
-        </div>
+        <span class="badge badge-partially_verified" id="tt-clock-badge">Scheduled &bull; IST</span>
       </div>
 
-      <div id="tracking-mode-banner" class="status-box warning">
-        <strong>Live GPS unavailable:</strong> Checking authorised GPS feed status...
+      <div class="status-box info" style="margin-bottom:14px;">
+        <strong>Scheduled Timetable Only:</strong> This application does not use live GPS tracking. Times shown below come strictly from published database schedules and may vary slightly with traffic conditions.
       </div>
 
-      <!-- Simulation Controls (hidden when in Real GPS mode) -->
-      <div id="sim-controls-bar" class="card hidden">
-        <div class="card-head-row" style="flex-wrap:wrap;gap:10px;">
+      <!-- Journey ETA Calculator -->
+      <div class="card" style="margin-bottom:16px;">
+        <h3 style="margin-top:0;">Calculate Scheduled Arrival &amp; Journey Time</h3>
+        <form id="tt-eta-form" onsubmit="calculateTimetableEta(event)">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="tt-eta-route">Bus Route &amp; Direction *</label>
+              <select id="tt-eta-route" required onchange="onTimetableRouteChange(this.value)"></select>
+            </div>
+            <div class="form-group">
+              <label for="tt-day-filter">Operating Day Filter</label>
+              <select id="tt-day-filter" onchange="loadFullRouteTimetable()">
+                <option value="All">All Operating Days</option>
+                <option value="Today" selected>Operating Today</option>
+                <option value="Daily">Daily Only</option>
+                <option value="Mon-Fri">Weekdays (Mon–Fri)</option>
+                <option value="Sat-Sun">Weekends (Sat–Sun)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="tt-eta-from">Boarding Stop *</label>
+              <select id="tt-eta-from" required></select>
+            </div>
+            <div class="form-group">
+              <label for="tt-eta-to">Destination Stop *</label>
+              <select id="tt-eta-to" required></select>
+            </div>
+          </div>
+          <div class="form-row-2" style="align-items:end;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="tt-eta-time">Reference Time (IST, optional)</label>
+              <input id="tt-eta-time" type="time" />
+            </div>
+            <div class="form-actions" style="margin-bottom:0;">
+              <button type="submit" class="btn btn-primary">Calculate Scheduled ETA</button>
+              <button type="button" class="btn btn-ghost" onclick="resetTimetableTimeNow()">Use Current Time</button>
+            </div>
+          </div>
+        </form>
+
+        <div id="tt-eta-result" style="margin-top:16px;"></div>
+      </div>
+
+      <!-- Full Route Stop Timetable -->
+      <div class="card">
+        <div class="card-head-row" style="flex-wrap:wrap;gap:10px;margin-bottom:10px;">
           <div>
-            <span class="badge badge-SIMULATED">SIMULATED GPS – Demonstration Only</span>
-            <p class="muted" style="margin:6px 0 0;">Moves a virtual bus smoothly along verified Mysuru route coordinates stored in the database. Never mixed with real GPS records.</p>
+            <h3 style="margin:0;" id="tt-full-heading">Full Route Stop Timetable</h3>
+            <p class="muted" id="tt-full-meta" style="margin:4px 0 0;">Select a route above to view every stop's scheduled arrival and departure time.</p>
           </div>
-          <div class="bus-tracker-controls">
-            <select id="sim-route-select" aria-label="Select route for simulation" onchange="resetRouteSimulation()"></select>
-            <select id="sim-speed-select" aria-label="Simulation speed">
-              <option value="0.5">0.5x Speed</option>
-              <option value="1" selected>1x Speed</option>
-              <option value="2">2x Speed</option>
-              <option value="5">5x Speed</option>
-              <option value="10">10x Speed</option>
-            </select>
-            <button type="button" id="sim-start-btn" class="btn btn-sm btn-primary" onclick="startRouteSimulation()">Start</button>
-            <button type="button" id="sim-pause-btn" class="btn btn-sm btn-secondary" onclick="togglePauseRouteSimulation()" disabled>Pause</button>
-            <button type="button" id="sim-stop-btn" class="btn btn-sm btn-danger" onclick="stopRouteSimulation()" disabled>Stop</button>
-            <a id="sim-gmaps-nav" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost hidden">Navigate (Google Maps)</a>
-          </div>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="loadFullRouteTimetable()">Refresh Timetable</button>
         </div>
-        <div id="sim-progress-text" class="muted" style="margin-top:8px;font-size:0.84rem;">Select a route and click Start to run virtual bus simulation.</div>
-      </div>
-
-      <!-- Real GPS Filter Bar -->
-      <div id="real-controls-bar" class="card">
-        <div class="card-head-row" style="flex-wrap:wrap;">
-          <div class="stats-inline">
-            <span><strong id="trk-active-cnt">0</strong> Active</span>
-            <span><strong id="trk-stale-cnt">0</strong> Stale</span>
-            <span><strong id="trk-unavail-cnt">0</strong> Unavailable</span>
-            <span class="muted">Last checked: <span id="trk-checked-at">—</span></span>
-          </div>
-          <div class="bus-tracker-controls">
-            <select id="trk-route-filter" onchange="loadLiveTracking()">
-              <option value="">All Supported Routes</option>
-              <option value="119">Route 119</option>
-              <option value="116">Route 116</option>
-              <option value="62">Route 62</option>
-              <option value="303">Route 303</option>
-              <option value="201">Route 201</option>
-            </select>
-            <button type="button" class="btn btn-sm btn-primary" onclick="loadLiveTracking()">Refresh Now</button>
-            <button type="button" class="btn btn-sm btn-secondary" onclick="showPassengerOnTrackingMap()">Show My Location</button>
-            <a href="/driver-gps" class="btn btn-sm btn-ghost">Bus Driver GPS Tracker</a>
-          </div>
-        </div>
-      </div>
-
-      <div id="phone-demo-banner" class="status-box hidden" style="background:#eef2ff;border-color:#a5b4fc;color:#1e3a8a;"></div>
-      <div id="maps-config-notice" class="status-box warning hidden"></div>
-
-      <div class="split-layout">
-        <div class="card">
-          <div class="card-head-row" style="flex-wrap:wrap;margin-bottom:8px;">
-            <h3 id="tracking-table-title" style="margin:0;">Registered Fleet &amp; GPS Status</h3>
-            <input id="trk-search-input" type="search" placeholder="Search bus # or route..." oninput="renderTrackingTable()" style="max-width:210px;padding:6px 10px;font-size:0.85rem;" />
-          </div>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Bus #</th>
-                  <th>Route</th>
-                  <th>Location</th>
-                  <th>Speed</th>
-                  <th>Last Update</th>
-                  <th>Status</th>
-                  <th>ETA</th>
-                </tr>
-              </thead>
-              <tbody id="tracking-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card map-card">
-          <h3 id="tracking-map-title">Live GPS Map (Mysuru)</h3>
-          <div id="tracking-map" class="map-box" aria-label="Live bus tracking map"></div>
-        </div>
+        <div id="tt-buses-chips" style="margin-bottom:12px;"></div>
+        <div id="tt-full-container"></div>
       </div>
     </section>
 
@@ -311,7 +283,7 @@
           <div class="card map-card">
             <div class="card-head-row" style="flex-wrap:wrap;margin-bottom:8px;">
               <h3 style="margin:0;">Route Map</h3>
-              <button type="button" class="btn btn-sm btn-ghost" onclick="openTrackingForActiveRoute()">Check GPS Status</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="openTimetableForActiveRoute()">View Timetable &amp; ETA</button>
             </div>
             <div id="route-map" class="map-box" aria-label="Route stops map"></div>
           </div>
@@ -436,13 +408,13 @@
         </div>
 
         <div class="card">
-          <h3>Live GPS Tracking Policy</h3>
-          <p>Unlike simulated bus trackers, MYSURU TRANSIT strictly distinguishes between real and simulated data:</p>
+          <h3>Scheduled Timetable &amp; ETA Policy</h3>
+          <p>MYSURU TRANSIT provides transparent, database-backed bus schedules without fake live GPS tracking:</p>
           <ul>
-            <li><strong>Real GPS Feed:</strong> Displays only coordinates pushed via <code>POST /api/gps/update</code> from an authorised GPS device or telematics API.</li>
-            <li><strong>Signal Health:</strong> Classifies signals as <em>Active</em> (&le; 2 min), <em>Stale</em> (2–10 min), or <em>Unavailable</em>.</li>
-            <li><strong>No Fake Live Positions:</strong> When no authorised GPS feed is connected, the site clearly shows <em>Live GPS unavailable</em>.</li>
-            <li><strong>Demonstration Mode:</strong> Timetable interpolation is isolated and explicitly marked <em>Simulated GPS – Demonstration Only</em>.</li>
+            <li><strong>No Simulated Live Locations:</strong> Live GPS tracking has been removed because no authorised live GPS hardware feed is connected.</li>
+            <li><strong>Scheduled Timetables:</strong> Every arrival time, departure time, waiting time, and journey duration is calculated strictly from stored database schedules.</li>
+            <li><strong>Maps Preserved:</strong> Stop coordinates are kept solely to display route maps, journey paths, and nearby bus stops.</li>
+            <li><strong>Admin Review:</strong> Administrators verify and publish schedules before they appear to passengers.</li>
           </ul>
         </div>
 
@@ -592,7 +564,7 @@
         <div id="user-acc-feedback" class="status-box hidden"></div>
         <div class="form-actions" style="margin-top:12px;">
           <button type="button" class="btn btn-ghost" onclick="navigateTo('assistant')">Bus Assistant</button>
-          <button type="button" class="btn btn-ghost" onclick="navigateTo('tracking')">Live Bus Tracking</button>
+          <button type="button" class="btn btn-ghost" onclick="navigateTo('timetable')">Timetable &amp; ETA</button>
           <button type="button" class="btn btn-ghost" onclick="navigateTo('suggest')">Journey Planner</button>
         </div>
       </div>
@@ -604,7 +576,7 @@
       <div class="page-head">
         <div>
           <h2 id="admin-heading" data-i18n="adminTitle">Bus Admin Dashboard</h2>
-          <p class="muted">MYSURU TRANSIT &mdash; manage buses, routes, stops, timings, GPS tracking, verification, and user-submitted updates.</p>
+          <p class="muted">MYSURU TRANSIT &mdash; manage buses, routes, stops, timetables, operating days, verification, and user-submitted updates.</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span id="admin-user-badge" class="badge hidden"></span>
@@ -638,8 +610,6 @@
           <button class="tab-btn" data-tab="timings" onclick="switchAdminTab('timings')">Schedules</button>
           <button class="tab-btn" data-tab="buses" onclick="switchAdminTab('buses')">Fleet &amp; Buses</button>
           <button class="tab-btn" data-tab="submissions" onclick="switchAdminTab('submissions')">User Submissions <span id="admin-sub-badge" class="badge badge-needs_verification hidden" style="margin-left:4px;">0</span></button>
-          <button class="tab-btn" data-tab="upload" onclick="switchAdminTab('upload')">GPS Data Upload</button>
-          <button class="tab-btn" data-tab="gps" onclick="switchAdminTab('gps')">GPS Playback &amp; Monitor</button>
         </div>
 
         <div id="admin-feedback" class="status-box hidden"></div>
@@ -656,9 +626,9 @@
               <button type="button" class="btn btn-sm btn-ghost" onclick="loadAdminOverview()">Refresh Statistics</button>
             </div>
             <div class="action-grid">
-              <button type="button" class="action-card" onclick="switchAdminTab('buses')"><strong>Fleet &amp; Buses</strong><span>Add, edit, delete buses &amp; device tokens</span></button>
-              <button type="button" class="action-card" onclick="switchAdminTab('routes')"><strong>Routes &amp; Verification</strong><span>Manage route numbers &amp; verification status</span></button>
-              <button type="button" class="action-card" onclick="switchAdminTab('stops')"><strong>Stops &amp; Schedules</strong><span>Update bus stops, coordinates &amp; timings</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('buses')"><strong>Fleet &amp; Buses</strong><span>Add, edit, delete buses &amp; route assignments</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('routes')"><strong>Routes</strong><span>Manage route numbers &amp; corridor info</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('timings')"><strong>Timetables</strong><span>Add, edit, verify &amp; publish bus schedules</span></button>
               <button type="button" class="action-card" onclick="switchAdminTab('submissions')"><strong>User Submissions</strong><span>Review passenger-submitted route reports</span></button>
             </div>
           </div>
@@ -897,9 +867,15 @@
               <h3 id="timing-form-title">Add Schedule Timing</h3>
               <form id="admin-timing-form" onsubmit="saveAdminTiming(event)" novalidate>
                 <input type="hidden" id="admin-timing-id" />
-                <div class="form-group">
-                  <label for="admin-timing-route">Route *</label>
-                  <select id="admin-timing-route" required onchange="loadAdminTimings()"></select>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="admin-timing-route">Route *</label>
+                    <select id="admin-timing-route" required onchange="loadAdminTimings()"></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="admin-timing-bus">Assigned Bus (optional)</label>
+                    <select id="admin-timing-bus"></select>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label for="admin-timing-stop">Stop *</label>
@@ -917,15 +893,34 @@
                 </div>
                 <div class="form-row-2">
                   <div class="form-group">
-                    <label for="admin-timing-trip">Trip Label</label>
-                    <input id="admin-timing-trip" type="text" maxlength="40" placeholder="e.g., 119-OB-1" />
+                    <label for="admin-timing-trip">Trip Label *</label>
+                    <input id="admin-timing-trip" type="text" maxlength="40" placeholder="e.g., 303-OB-1" />
                   </div>
                   <div class="form-group">
-                    <label for="admin-timing-status">Verification Status</label>
+                    <label for="admin-timing-days">Operating Days *</label>
+                    <input id="admin-timing-days" type="text" list="operating-days-list" value="Daily" maxlength="80" placeholder="Daily, Mon-Fri, Sat-Sun" />
+                    <datalist id="operating-days-list">
+                      <option value="Daily"></option>
+                      <option value="Mon-Fri"></option>
+                      <option value="Mon-Sat"></option>
+                      <option value="Sat-Sun"></option>
+                    </datalist>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="admin-timing-active">Service Availability</label>
+                    <select id="admin-timing-active">
+                      <option value="1" selected>Active (Operating)</option>
+                      <option value="0">Inactive (Suspended)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="admin-timing-status">Publish Status</label>
                     <select id="admin-timing-status">
-                      <option value="verified">Verified</option>
-                      <option value="needs_verification">Needs Verification</option>
-                      <option value="unverified">Unverified</option>
+                      <option value="verified">Published (Approved)</option>
+                      <option value="needs_verification" selected>Pending Review</option>
+                      <option value="unverified">Draft (Hidden)</option>
                     </select>
                   </div>
                 </div>
@@ -937,14 +932,18 @@
             </div>
 
             <div class="card">
-              <h3>Scheduled Timings</h3>
+              <div class="card-head-row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                <h3 style="margin:0;">Scheduled Timings</h3>
+                <button type="button" class="btn btn-sm btn-primary" onclick="bulkVerifyRouteTimings()">Publish All for Route</button>
+              </div>
               <div class="table-scroll">
                 <table class="data-table">
                   <thead>
                     <tr>
+                      <th>Trip / Bus</th>
                       <th>Stop</th>
-                      <th>Arr</th>
-                      <th>Dep</th>
+                      <th>Arr / Dep</th>
+                      <th>Days</th>
                       <th>Status</th>
                       <th>Actions</th>
                     </tr>
@@ -967,18 +966,14 @@
                   <label for="admin-bus-number">Bus Registration Number *</label>
                   <input id="admin-bus-number" type="text" maxlength="40" required placeholder="e.g., KA-09-F-1234" />
                 </div>
-                <div class="form-group">
-                  <label for="admin-bus-route">Assigned Route</label>
-                  <select id="admin-bus-route"></select>
-                </div>
                 <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="admin-bus-route">Assigned Route</label>
+                    <select id="admin-bus-route"></select>
+                  </div>
                   <div class="form-group">
                     <label for="admin-bus-type">Vehicle Type</label>
                     <input id="admin-bus-type" type="text" maxlength="60" value="City Ordinary" />
-                  </div>
-                  <div class="form-group">
-                    <label for="admin-bus-device">GPS Device ID</label>
-                    <input id="admin-bus-device" type="text" maxlength="80" placeholder="Optional hardware ID" />
                   </div>
                 </div>
                 <div class="form-group">
@@ -1000,8 +995,8 @@
                     <tr>
                       <th>Bus #</th>
                       <th>Route</th>
-                      <th>GPS Device</th>
-                      <th>Signal</th>
+                      <th>Type</th>
+                      <th>Trips</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -1047,108 +1042,6 @@
           </div>
         </div>
 
-        <!-- TAB: GPS DATA UPLOAD -->
-        <div id="admin-tab-upload" class="admin-tab-panel">
-          <div class="split-layout">
-            <div class="card">
-              <span class="badge badge-needs_verification">Historical Tracking / Playback Only</span>
-              <h3 style="margin:8px 0 6px;">GPS Data Upload (CSV / JSON / GPX)</h3>
-              <p class="muted" style="margin-top:0;">
-                Uploaded files are strictly stored as <strong>historical tracking data</strong> (<code>is_historical = 1</code>) for playback and auditing — they never overwrite live GPS positions. Max file size: <strong>5 MB</strong>.
-              </p>
-              <form id="admin-gps-upload-form" onsubmit="handleAdminGpsUpload(event)">
-                <div class="form-group">
-                  <label for="upload-bus">Select Registered Bus *</label>
-                  <select id="upload-bus" required onchange="syncUploadRouteFromBus()"></select>
-                </div>
-                <div class="form-group">
-                  <label for="upload-route">Assigned Route</label>
-                  <select id="upload-route"></select>
-                </div>
-                <div class="form-group">
-                  <label for="upload-file">GPS File (.csv, .json, .gpx) *</label>
-                  <input id="upload-file" type="file" accept=".csv,.json,.gpx" required />
-                </div>
-                <button type="submit" class="btn btn-primary btn-lg">Upload &amp; Validate File</button>
-              </form>
-              <div id="upload-result-box" class="status-box hidden" style="margin-top:14px;margin-bottom:0;"></div>
-            </div>
-
-            <div class="card">
-              <h3>Supported Format Examples</h3>
-              <p class="muted" style="margin-top:0;"><em>Examples only — do not use as real bus locations.</em></p>
-              <strong>CSV:</strong>
-              <pre style="background:var(--surface-alt);padding:10px;border-radius:8px;overflow-x:auto;font-size:0.8rem;">timestamp,bus_number,latitude,longitude,speed
-2026-12-26T09:30:00,201,12.2720,76.6700,25</pre>
-              <strong>JSON:</strong>
-              <pre style="background:var(--surface-alt);padding:10px;border-radius:8px;overflow-x:auto;font-size:0.8rem;">{
-  "bus_number": "201",
-  "latitude": 12.2720,
-  "longitude": 76.6700,
-  "speed": 25,
-  "timestamp": "2026-12-26T09:30:00Z"
-}</pre>
-              <strong>GPX:</strong>
-              <pre style="background:var(--surface-alt);padding:10px;border-radius:8px;overflow-x:auto;font-size:0.8rem;">&lt;trkpt lat="12.2720" lon="76.6700"&gt;
-  &lt;time&gt;2026-12-26T09:30:00Z&lt;/time&gt;
-&lt;/trkpt&gt;</pre>
-            </div>
-          </div>
-        </div>
-
-        <!-- TAB: GPS PLAYBACK & MONITOR -->
-        <div id="admin-tab-gps" class="admin-tab-panel">
-          <div class="card" style="margin-bottom:16px;">
-            <div class="card-head-row" style="flex-wrap:wrap;margin-bottom:10px;">
-              <div>
-                <span class="badge badge-needs_verification">Historical Playback — NOT Live GPS</span>
-                <h3 style="margin:6px 0 0;">Historical GPS Travel Path &amp; Playback</h3>
-              </div>
-              <div class="bus-tracker-controls">
-                <select id="pb-bus-select" aria-label="Select bus for playback"></select>
-                <input id="pb-date-input" type="date" aria-label="Select date for playback" style="width:auto;" />
-                <button type="button" class="btn btn-sm btn-primary" onclick="loadPlaybackData()">Load Path</button>
-              </div>
-            </div>
-            <div class="bus-tracker-controls" style="margin-bottom:10px;">
-              <button type="button" id="pb-play-btn" class="btn btn-sm btn-primary" onclick="togglePlayback()" disabled>Play</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick="resetPlayback()" disabled id="pb-reset-btn">Reset</button>
-              <select id="pb-speed-select" aria-label="Playback speed" style="width:auto;">
-                <option value="1000">1x</option>
-                <option value="500" selected>2x</option>
-                <option value="200">5x</option>
-                <option value="100">10x</option>
-              </select>
-              <span id="pb-status" class="muted">Select a bus and click Load Path to inspect historical GPS data.</span>
-            </div>
-            <div id="admin-playback-map" class="map-box" style="height:320px;" aria-label="Historical GPS playback map"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-head-row" style="flex-wrap:wrap;margin-bottom:10px;">
-              <div>
-                <h3 style="margin:0;">Recent GPS Signal History</h3>
-                <p class="muted" style="margin:4px 0 0;">Authorised devices POST to <code>/api/gps/update</code> using <code>X-Device-Token</code> or <code>X-GPS-API-Key</code>.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-primary" onclick="loadAdminGpsMonitor()">Refresh History</button>
-            </div>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Bus #</th>
-                    <th>Route</th>
-                    <th>Lat, Lon</th>
-                    <th>Speed</th>
-                    <th>Source</th>
-                    <th>Recorded At</th>
-                  </tr>
-                </thead>
-                <tbody id="admin-gps-history-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
     {% endif %}
@@ -1174,10 +1067,10 @@
     };
   </script>
   <script src="{{ url_for('static', filename='js/maps.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=4"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=21"></script>
+  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=22"></script>
   {% if initial_view == 'admin' %}
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=8"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=9"></script>
   {% endif %}
 </body>
 </html>

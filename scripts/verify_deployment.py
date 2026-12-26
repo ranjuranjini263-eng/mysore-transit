@@ -36,21 +36,14 @@ REQUIRED_TABLES = [
     "route_stop_sequence",
     "bus_schedules",
     "buses",
-    "gps_locations",
-    "tracking_status",
-    "simulated_gps_locations",
     "route_coordinates",
-    "driver_demo_gps",
-    "live_gps",
     "route_submissions",
 ]
 
 REQUIRED_COLUMNS = {
     "users": ["password_hash", "last_login_at"],
-    "buses": ["device_token_hash", "gps_device_id"],
     "bus_routes": ["verification_status", "verified_at", "verified_by"],
-    "gps_locations": ["accuracy_m", "tracking_mode", "is_historical", "uploaded_by"],
-    "tracking_status": ["last_accuracy_m", "tracking_mode"],
+    "bus_schedules": ["bus_id", "operating_days", "is_active"],
 }
 
 
@@ -112,15 +105,6 @@ def check_env_config():
         report("PASS", "SESSION_COOKIE_SECURE", "Enabled (HTTPS-only session cookies).")
     else:
         report("WARN", "SESSION_COOKIE_SECURE", "False (OK for localhost; set true on PythonAnywhere HTTPS).")
-
-    # GPS
-    has_key = bool((Config.GPS_INGEST_API_KEY or "").strip())
-    if has_key and Config.GPS_PROVIDER_ENABLED:
-        report("PASS", "GPS Configuration", f"Enabled ({Config.GPS_PROVIDER_NAME}); GPS_INGEST_API_KEY is set.")
-    elif has_key:
-        report("WARN", "GPS Configuration", "GPS_INGEST_API_KEY is set, but GPS_PROVIDER_ENABLED=false.")
-    else:
-        report("SKIP", "GPS Configuration", "GPS_INGEST_API_KEY not set — real GPS honestly reports UNCONFIGURED.")
 
     # Google Maps
     if Config.GOOGLE_MAPS_BROWSER_KEY:

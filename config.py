@@ -1,6 +1,6 @@
 """
-Central configuration for MYSURU TRANSIT — Smart Local Bus Assistant & Information System.
-Update credentials via environment variables (recommended) or defaults below.
+Central configuration for MYSURU TRANSIT — Smart Local Bus Assistant & Timetable System.
+Update credentials via environment variables or `.env` (never hardcode secrets).
 """
 
 import os
@@ -51,33 +51,15 @@ class Config:
         "database": os.environ.get("DB_NAME", "mysuru_transit"),
     }
 
-    # Strict city scope: only these 5 Mysuru bus routes are supported initially
+    # Strict city scope: only these 5 Mysuru bus routes are supported
     SUPPORTED_ROUTE_NUMBERS = ("119", "116", "62", "303", "201")
 
-    # Travel time estimation fallback constants (only used when schedule durations are missing)
+    # Travel time estimation fallback constants (used only when no timetable exists)
     AVG_BUS_SPEED_KMH = float(os.environ.get("AVG_BUS_SPEED_KMH", "18.0"))
     HALT_TIME_MIN = float(os.environ.get("HALT_TIME_MIN", "1.0"))
 
-    # Real GPS Tracking configuration
-    # Set GPS_PROVIDER_ENABLED=true and GPS_INGEST_API_KEY=<secret> when connecting
-    # authorised GPS hardware or a KSRTC/telematics feed.
-    GPS_PROVIDER_ENABLED = os.environ.get("GPS_PROVIDER_ENABLED", "false").lower() == "true"
-    GPS_PROVIDER_NAME = os.environ.get("GPS_PROVIDER_NAME", "No authorised GPS feed connected")
-    GPS_PROVIDER_ENDPOINT = os.environ.get("GPS_PROVIDER_ENDPOINT", "")
-    GPS_INGEST_API_KEY = os.environ.get("GPS_INGEST_API_KEY", "")
-
-    # Signal freshness thresholds (seconds)
-    GPS_ACTIVE_THRESHOLD_SEC = int(os.environ.get("GPS_ACTIVE_THRESHOLD_SEC", "120"))   # <= 2 min: active (LIVE)
-    GPS_STALE_THRESHOLD_SEC = int(os.environ.get("GPS_STALE_THRESHOLD_SEC", "600"))     # <= 10 min: stale; > 10 min: offline
-
-    # GPS upload & ingestion limits
-    MAX_UPLOAD_SIZE_BYTES = int(os.environ.get("MAX_UPLOAD_SIZE_BYTES", str(5 * 1024 * 1024)))  # 5 MB
-    GPS_MAX_FUTURE_SKEW_SEC = int(os.environ.get("GPS_MAX_FUTURE_SKEW_SEC", "120"))             # Reject fixes > 2 min in future
-    ALLOWED_UPLOAD_EXTENSIONS = ("csv", "json", "gpx")
-    UPLOAD_FOLDER = os.environ.get(
-        "UPLOAD_FOLDER",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads"),
-    )
+    # Request size limit
+    MAX_UPLOAD_SIZE_BYTES = int(os.environ.get("MAX_UPLOAD_SIZE_BYTES", str(2 * 1024 * 1024)))
 
     # Optional HTTPS cookie hardening (set SESSION_COOKIE_SECURE=true in production HTTPS)
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true"
@@ -86,8 +68,6 @@ class Config:
     ]
 
     # Google Maps Platform credentials (keep separate browser vs server keys!)
-    # GOOGLE_MAPS_BROWSER_KEY: restricted by HTTP referrer (Maps JavaScript API, Places JS)
-    # GOOGLE_MAPS_SERVER_KEY : restricted by server IP (Routes API, Geocoding) — NEVER sent to browser!
     GOOGLE_MAPS_BROWSER_KEY = os.environ.get("GOOGLE_MAPS_BROWSER_KEY", "").strip()
     GOOGLE_MAPS_SERVER_KEY = os.environ.get("GOOGLE_MAPS_SERVER_KEY", "").strip()
     GOOGLE_MAPS_MAP_ID = os.environ.get("GOOGLE_MAPS_MAP_ID", "").strip()
