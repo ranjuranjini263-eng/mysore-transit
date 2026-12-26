@@ -56,7 +56,7 @@ const I18N = {
     nearbyTitle: "Nearby Bus Stops",
     nearbySubtitle: "Uses the Browser Geolocation API and Haversine formula to find nearby verified Mysuru bus stops.",
     aboutTitle: "About MYSURU TRANSIT",
-    adminTitle: "Administrator Dashboard",
+    adminTitle: "Bus Admin Dashboard",
   },
   kn: {
     brandTitle: "ಮೈಸೂರು ಟ್ರಾನ್ಸಿಟ್",
@@ -111,7 +111,7 @@ const I18N = {
     nearbyTitle: "ಹತ್ತಿರದ ಬಸ್ ನಿಲ್ದಾಣಗಳು",
     nearbySubtitle: "ಹತ್ತಿರದ ಪರಿಶೀಲಿಸಿದ ಮೈಸೂರು ಬಸ್ ನಿಲ್ದಾಣಗಳನ್ನು ಹುಡುಕಲು GPS ಬಳಸುತ್ತದೆ.",
     aboutTitle: "ಮೈಸೂರು ಟ್ರಾನ್ಸಿಟ್ ಕುರಿತು",
-    adminTitle: "ಆಡಳಿತ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್",
+    adminTitle: "ಬಸ್ ಆಡಳಿತ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್",
   },
 };
 

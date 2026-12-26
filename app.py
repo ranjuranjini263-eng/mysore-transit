@@ -15,7 +15,7 @@ import re
 import secrets
 import urllib.request
 
-from flask import Flask, jsonify, render_template, request, session
+from flask import Flask, jsonify, redirect, render_template, request, session
 from flask_cors import CORS
 from mysql.connector import Error as MySQLError, errorcode
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -274,6 +274,38 @@ def index():
         "index.html",
         google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
         google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
+        initial_view="home",
+    )
+
+
+@app.route("/admin")
+def admin_login_page():
+    """Dedicated Bus Admin login / dashboard entry URL."""
+    return render_template(
+        "index.html",
+        google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
+        google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
+        initial_view="admin",
+    )
+
+
+@app.route("/bus-admin")
+def bus_admin_redirect():
+    if session.get("admin_id"):
+        return redirect("/admin/dashboard")
+    return redirect("/admin")
+
+
+@app.route("/admin/dashboard")
+def admin_dashboard_page():
+    """Protected Bus Admin Dashboard route — redirects non-admins to /admin."""
+    if not session.get("admin_id"):
+        return redirect("/admin")
+    return render_template(
+        "index.html",
+        google_maps_browser_key=Config.GOOGLE_MAPS_BROWSER_KEY,
+        google_maps_map_id=Config.GOOGLE_MAPS_MAP_ID,
+        initial_view="admin",
     )
 
 
@@ -1346,6 +1378,7 @@ def admin_login():
         "username": user["username"],
         "role": session["admin_role"],
         "full_name": session["admin_full_name"],
+        "redirect_url": "/admin/dashboard",
     })
 
 
@@ -1365,6 +1398,164 @@ def admin_me():
             "full_name": session.get("admin_full_name", session.get("admin_username")),
         })
     return jsonify({"authenticated": False})
+
+
+@app.route("/api/admin/overview", methods=["GET"])
+@admin_required(("superadmin", "admin", "operator"))
+def admin_overview():
+    """Live database statistics for the Bus Admin Dashboard Overview tab."""
+    routes_rows = query_all(
+        """
+        SELECT r.id, r.route_number, r.direction, r.start_point, r.destination,
+               r.verification_status, r.is_active, r.verified_at, r.verified_by,
+               (SELECT COUNT(*) FROM route_stop_sequence rss WHERE rss.route_id = r.id) AS stop_count,
+               (SELECT COUNT(*) FROM bus_schedules bs WHERE bs.route_id = r.id) AS schedule_count,
+               (SELECT COUNT(*) FROM buses b WHERE b.route_id = r.id AND b.is_active = 1) AS bus_count
+        FROM bus_routes r
+        ORDER BY r.route_number ASC, r.direction ASC
+        """
+    )
+    status_counts = {"verified": 0, "partially_verified": 0, "needs_verification": 0, "unverified": 0}
+    active_routes = 0
+    for r in routes_rows:
+        if r.get("is_active"):
+            active_routes += 1
+        st = r.get("verification_status") or "needs_verification"
+        status_counts[st] = status_counts.get(st, 0) + 1
+
+    stops_tot = query_one("SELECT COUNT(*) AS cnt FROM bus_stops")
+    stops_ver = query_one("SELECT COUNT(*) AS cnt FROM bus_stops WHERE verification_status = 'verified'")
+    sched_tot = query_one("SELECT COUNT(*) AS cnt FROM bus_schedules")
+    buses_tot = query_one("SELECT COUNT(*) AS cnt FROM buses")
+    buses_act = query_one("SELECT COUNT(*) AS cnt FROM buses WHERE is_active = 1")
+    gps_hist_tot = query_one("SELECT COUNT(*) AS cnt FROM gps_locations")
+    sim_tot = query_one("SELECT COUNT(*) AS cnt FROM simulated_gps_locations")
+
+    sub_rows = query_all("SELECT status, COUNT(*) AS cnt FROM route_submissions GROUP BY status")
+    sub_counts = {"pending": 0, "approved": 0, "rejected": 0}
+    for sr in sub_rows:
+        if sr.get("status") in sub_counts:
+            sub_counts[sr["status"]] = int(sr["cnt"])
+
+    tracking = get_live_tracking_snapshot()
+
+    return jsonify({
+        "routes_total": len(routes_rows),
+        "routes_active": active_routes,
+        "routes_verified": status_counts["verified"],
+        "routes_partially_verified": status_counts["partially_verified"],
+        "routes_needs_verification": status_counts["needs_verification"],
+        "routes_unverified": status_counts["unverified"],
+        "stops_total": stops_tot["cnt"] if stops_tot else 0,
+        "stops_verified": stops_ver["cnt"] if stops_ver else 0,
+        "schedules_total": sched_tot["cnt"] if sched_tot else 0,
+        "buses_total": buses_tot["cnt"] if buses_tot else 0,
+        "buses_active": buses_act["cnt"] if buses_act else 0,
+        "gps_overall_status": tracking["overall_status"],
+        "gps_active_buses": tracking["active_buses"],
+        "gps_stale_buses": tracking["stale_buses"],
+        "gps_unavailable_buses": tracking["unavailable_buses"],
+        "gps_history_total": gps_hist_tot["cnt"] if gps_hist_tot else 0,
+        "simulated_rows_total": sim_tot["cnt"] if sim_tot else 0,
+        "submissions_pending": sub_counts["pending"],
+        "submissions_approved": sub_counts["approved"],
+        "submissions_rejected": sub_counts["rejected"],
+        "submissions_total": sum(sub_counts.values()),
+        "route_breakdown": routes_rows,
+    })
+
+
+# --- Public & Admin: User-Submitted Route Information ---
+
+ALLOWED_SUBMISSION_TYPES = ("new_stop", "timing_update", "route_correction", "fare_update", "general")
+ALLOWED_SUBMISSION_STATUSES = ("pending", "approved", "rejected")
+
+
+@app.route("/api/route-submissions", methods=["POST"])
+def create_route_submission():
+    """Allow passengers to submit route/stop/timing corrections for admin verification."""
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+
+    route_number = (data.get("route_number") or "").strip()[:30]
+    if not route_number:
+        return jsonify({"error": "Please select or enter a route number."}), 400
+    sub_type = (data.get("submission_type") or "general").strip().lower()
+    if sub_type not in ALLOWED_SUBMISSION_TYPES:
+        return jsonify({"error": "Invalid submission_type."}), 400
+    details = (data.get("details") or "").strip()[:1000]
+    if len(details) < 5:
+        return jsonify({"error": "Please provide details (at least 5 characters)."}), 400
+
+    submitter_name = (data.get("submitter_name") or "Anonymous Passenger").strip()[:120] or "Anonymous Passenger"
+    submitter_contact = (data.get("submitter_contact") or "").strip()[:120]
+    stop_name = (data.get("stop_name") or "").strip()[:150]
+
+    new_id, _ = execute_write(
+        """
+        INSERT INTO route_submissions
+          (route_number, submitter_name, submitter_contact, stop_name, submission_type, details, status)
+        VALUES (%s, %s, %s, %s, %s, %s, 'pending')
+        """,
+        (route_number, submitter_name, submitter_contact, stop_name, sub_type, details),
+    )
+    return jsonify({
+        "message": "Thank you! Your report has been submitted for Bus Admin review (not yet published).",
+        "submission_id": new_id,
+        "status": "pending",
+    }), 201
+
+
+@app.route("/api/admin/submissions", methods=["GET"])
+@admin_required(("superadmin", "admin", "operator"))
+def admin_list_submissions():
+    status_filter = (request.args.get("status") or "").strip().lower()
+    if status_filter and status_filter in ALLOWED_SUBMISSION_STATUSES:
+        rows = query_all(
+            "SELECT * FROM route_submissions WHERE status = %s ORDER BY created_at DESC, id DESC LIMIT 200",
+            (status_filter,),
+        )
+    else:
+        rows = query_all("SELECT * FROM route_submissions ORDER BY created_at DESC, id DESC LIMIT 200")
+    return jsonify({"submissions": rows})
+
+
+@app.route("/api/admin/submissions/<int:sub_id>", methods=["PUT"])
+@admin_required(("superadmin", "admin"))
+def admin_review_submission(sub_id):
+    data, err_resp, code = _get_json_body()
+    if err_resp:
+        return err_resp, code
+    if not query_one("SELECT id FROM route_submissions WHERE id = %s", (sub_id,)):
+        return jsonify({"error": "Submission not found."}), 404
+
+    new_status = (data.get("status") or "").strip().lower()
+    if new_status not in ALLOWED_SUBMISSION_STATUSES:
+        return jsonify({"error": "Status must be pending, approved, or rejected."}), 400
+    admin_note = (data.get("admin_note") or "").strip()[:400]
+    reviewed_by = session.get("admin_username") or "admin"
+    reviewed_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+    execute_write(
+        """
+        UPDATE route_submissions
+        SET status = %s, admin_note = %s, reviewed_by = %s, reviewed_at = %s
+        WHERE id = %s
+        """,
+        (new_status, admin_note, reviewed_by, reviewed_at, sub_id),
+    )
+    row = query_one("SELECT * FROM route_submissions WHERE id = %s", (sub_id,))
+    return jsonify({"message": f"Submission marked as {new_status}.", "submission": row})
+
+
+@app.route("/api/admin/submissions/<int:sub_id>", methods=["DELETE"])
+@admin_required(("superadmin", "admin"))
+def admin_delete_submission(sub_id):
+    _, rowcount = execute_write("DELETE FROM route_submissions WHERE id = %s", (sub_id,))
+    if rowcount == 0:
+        return jsonify({"error": "Submission not found."}), 404
+    return jsonify({"message": "Submission deleted."})
 
 
 # --- Admin: Stops CRUD ---

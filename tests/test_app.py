@@ -613,6 +613,72 @@ class MysuruTransitTestCase(unittest.TestCase):
         dropped = set(re.findall(r"DROP\s+TABLE\s+IF\s+EXISTS\s+(\w+)", setup_sql, re.IGNORECASE))
         self.assertEqual(created - dropped, set())
 
+    def test_17_bus_admin_overview_redirect_and_submissions(self):
+        # 1. Confirm ZERO Theatre Admin references on / or /admin
+        for path in ("/", "/admin"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            body = resp.get_data(as_text=True).lower()
+            self.assertNotIn("theatre", body)
+            self.assertNotIn("theater", body)
+
+        # 2. Unauthenticated user cannot access /admin/dashboard or /api/admin/overview
+        unauth_dash = self.client.get("/admin/dashboard", follow_redirects=False)
+        self.assertEqual(unauth_dash.status_code, 302)
+        self.assertIn("/admin", unauth_dash.headers["Location"])
+        self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/submissions").status_code, 401)
+
+        # 3. /bus-admin redirects cleanly to /admin when logged out
+        ba = self.client.get("/bus-admin", follow_redirects=False)
+        self.assertEqual(ba.status_code, 302)
+        self.assertIn("/admin", ba.headers["Location"])
+
+        # 4. Passenger submits route update (public POST, always stored as 'pending')
+        sub_bad = self.client.post("/api/route-submissions", json={"route_number": "201", "details": "hi"})
+        self.assertEqual(sub_bad.status_code, 400)
+        sub_ok = self.client.post("/api/route-submissions", json={
+            "route_number": "201",
+            "submission_type": "new_stop",
+            "submitter_name": "Test Commuter",
+            "stop_name": "Tavare Katte",
+            "details": "Bus 201 regularly stops at Tavare Katte junction.",
+        })
+        self.assertEqual(sub_ok.status_code, 201)
+        sub_id = sub_ok.get_json()["submission_id"]
+        self.assertEqual(sub_ok.get_json()["status"], "pending")
+
+        # 5. Admin login returns redirect_url -> /admin/dashboard and unlocks overview + submissions
+        login = self.client.post("/api/admin/login", json={"username": "admin", "password": "admin123"})
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.get_json()["redirect_url"], "/admin/dashboard")
+
+        dash_ok = self.client.get("/admin/dashboard")
+        self.assertEqual(dash_ok.status_code, 200)
+        self.assertIn("Bus Admin Dashboard", dash_ok.get_data(as_text=True))
+
+        ov = self.client.get("/api/admin/overview").get_json()
+        self.assertEqual(ov["routes_total"], 10)
+        self.assertEqual(ov["stops_total"], 44)
+        self.assertEqual(ov["buses_total"], 5)
+        self.assertEqual(ov["submissions_pending"], 1)
+        self.assertEqual(len(ov["route_breakdown"]), 10)
+
+        # 6. Admin reviews (approves) and deletes submission cleanly
+        subs = self.client.get("/api/admin/submissions?status=pending").get_json()["submissions"]
+        self.assertEqual(len(subs), 1)
+        self.assertEqual(subs[0]["id"], sub_id)
+
+        rev = self.client.put(f"/api/admin/submissions/{sub_id}", json={
+            "status": "approved", "admin_note": "Confirmed for field survey."
+        })
+        self.assertEqual(rev.status_code, 200)
+        self.assertEqual(rev.get_json()["submission"]["status"], "approved")
+
+        self.assertEqual(self.client.delete(f"/api/admin/submissions/{sub_id}").status_code, 200)
+        self.client.post("/api/admin/logout")
+        self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

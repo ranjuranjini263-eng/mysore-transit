@@ -34,13 +34,17 @@ function showAdminLogin() {
   document.getElementById("admin-user-badge").classList.add("hidden");
 }
 
-async function showAdminDashboard(user) {
+async function showAdminDashboard(user, redirectUrl) {
   document.getElementById("admin-login-card").classList.add("hidden");
   document.getElementById("admin-dashboard").classList.remove("hidden");
   document.getElementById("btn-admin-logout").classList.remove("hidden");
   const badge = document.getElementById("admin-user-badge");
   badge.textContent = `${user.username} (${user.role || "admin"})`;
   badge.classList.remove("hidden");
+  if (redirectUrl && window.history && window.history.replaceState) {
+    window.history.replaceState(null, "", redirectUrl);
+  }
+  switchAdminTab("overview");
   await refreshAdminData();
 }
 
@@ -59,7 +63,7 @@ async function handleAdminLogin(event) {
     });
     document.getElementById("admin-password").value = "";
     setStatusBox("admin-login-error", "");
-    await showAdminDashboard(res);
+    await showAdminDashboard(res, res.redirect_url || "/admin/dashboard");
   } catch (err) {
     setStatusBox("admin-login-error", err.message, "error");
   }
@@ -70,6 +74,9 @@ async function handleAdminLogout() {
     await apiRequest("/api/admin/logout", { method: "POST" });
   } catch (_err) {
     // clear UI regardless
+  }
+  if (window.location.pathname === "/admin/dashboard" && window.history && window.history.replaceState) {
+    window.history.replaceState(null, "", "/admin");
   }
   showAdminLogin();
 }
@@ -86,6 +93,8 @@ function switchAdminTab(tabName) {
     panel.classList.toggle("active", panel.id === `admin-tab-${tabName}`);
   });
   setStatusBox("admin-feedback", "");
+  if (tabName === "overview") loadAdminOverview();
+  if (tabName === "submissions") loadAdminSubmissions();
   if (tabName === "gps") {
     populateAdminGpsDropdowns();
     loadAdminGpsMonitor();
@@ -109,8 +118,7 @@ async function refreshAdminData() {
     renderAdminStops();
     renderAdminBuses();
     populateAdminDropdowns();
-    await loadAdminRouteSequence();
-    await loadAdminTimings();
+    await Promise.all([loadAdminOverview(), loadAdminRouteSequence(), loadAdminTimings(), loadAdminSubmissions()]);
   } catch (err) {
     showAdminFeedback(err.message, "error");
   }
@@ -765,6 +773,115 @@ async function deleteAdminBus(id) {
     const res = await apiRequest(`/api/admin/buses/${id}`, { method: "DELETE" });
     showAdminFeedback(res.message, "success");
     await refreshAdminData();
+  } catch (err) {
+    showAdminFeedback(err.message, "error");
+  }
+}
+
+// --- Bus Admin Overview & Statistics ---
+async function loadAdminOverview() {
+  const statsEl = document.getElementById("admin-overview-stats");
+  const tbody = document.getElementById("admin-overview-routes-tbody");
+  if (!statsEl || !tbody) return;
+  try {
+    const d = await apiRequest("/api/admin/overview");
+    statsEl.innerHTML = `
+      <div class="stat-card"><span class="stat-label">Active Routes</span><span class="stat-value">${d.routes_active} / ${d.routes_total}</span></div>
+      <div class="stat-card"><span class="stat-label">Verified Routes</span><span class="stat-value">${d.routes_verified}</span></div>
+      <div class="stat-card"><span class="stat-label">Partially Verified</span><span class="stat-value">${d.routes_partially_verified}</span></div>
+      <div class="stat-card"><span class="stat-label">Bus Stops (Verified)</span><span class="stat-value">${d.stops_total} (${d.stops_verified})</span></div>
+      <div class="stat-card"><span class="stat-label">Scheduled Timings</span><span class="stat-value">${d.schedules_total}</span></div>
+      <div class="stat-card"><span class="stat-label">Registered Buses</span><span class="stat-value">${d.buses_active} / ${d.buses_total}</span></div>
+      <div class="stat-card"><span class="stat-label">Live GPS Status</span><span class="stat-value"><span class="badge badge-${escapeHtml(d.gps_overall_status)}">${escapeHtml(d.gps_overall_status)}</span></span></div>
+      <div class="stat-card"><span class="stat-label">Pending Submissions</span><span class="stat-value">${d.submissions_pending}</span></div>
+    `;
+
+    const subBadge = document.getElementById("admin-sub-badge");
+    if (subBadge) {
+      subBadge.textContent = String(d.submissions_pending);
+      subBadge.classList.toggle("hidden", !d.submissions_pending);
+    }
+
+    const rows = d.route_breakdown || [];
+    tbody.innerHTML = rows.length
+      ? rows
+        .map(
+          (r) => `
+          <tr>
+            <td><strong>${escapeHtml(r.route_number)}</strong> <span class="muted">(${escapeHtml(r.direction)})</span></td>
+            <td>${escapeHtml(r.start_point)} &rarr; ${escapeHtml(r.destination)}</td>
+            <td>${r.stop_count}</td>
+            <td>${r.schedule_count}</td>
+            <td>${r.bus_count}</td>
+            <td>${verificationBadge(r.verification_status)}</td>
+            <td><button type="button" class="btn btn-sm btn-ghost" onclick="switchAdminTab('routes'); editAdminRoute(${r.id});">Manage</button></td>
+          </tr>`
+        )
+        .join("")
+      : '<tr><td colspan="7" class="muted">No routes found in database.</td></tr>';
+  } catch (err) {
+    statsEl.innerHTML = `<div class="stat-card"><span class="stat-label">Error</span><span class="stat-value">${escapeHtml(err.message)}</span></div>`;
+  }
+}
+
+// --- User-Submitted Route Information ---
+async function loadAdminSubmissions() {
+  const tbody = document.getElementById("admin-submissions-tbody");
+  if (!tbody) return;
+  const filter = (document.getElementById("admin-sub-filter") || {}).value || "";
+  const qs = filter ? `?status=${encodeURIComponent(filter)}` : "";
+  try {
+    const data = await apiRequest(`/api/admin/submissions${qs}`);
+    const rows = data.submissions || [];
+    tbody.innerHTML = rows.length
+      ? rows
+        .map((s) => {
+          const badgeCls = s.status === "approved" ? "badge-verified" : s.status === "rejected" ? "badge-unverified" : "badge-needs_verification";
+          return `
+            <tr>
+              <td><strong>Route ${escapeHtml(s.route_number)}</strong></td>
+              <td>${escapeHtml(s.submission_type.replace("_", " "))}${s.stop_name ? `<br/><span class="muted">${escapeHtml(s.stop_name)}</span>` : ""}</td>
+              <td>
+                <div>${escapeHtml(s.details)}</div>
+                <small class="muted">${escapeHtml(s.submitter_name)}${s.submitter_contact ? ` • ${escapeHtml(s.submitter_contact)}` : ""} • ${escapeHtml(s.created_at)}</small>
+                ${s.admin_note ? `<div style="font-size:0.8rem;color:var(--navy);margin-top:3px;"><strong>Admin Note:</strong> ${escapeHtml(s.admin_note)}</div>` : ""}
+              </td>
+              <td><span class="badge ${badgeCls}">${escapeHtml(s.status)}</span></td>
+              <td class="cell-actions">
+                <button type="button" class="btn btn-sm btn-primary" onclick="reviewAdminSubmission(${s.id}, 'approved')">Approve</button>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="reviewAdminSubmission(${s.id}, 'rejected')">Reject</button>
+                <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminSubmission(${s.id})">Delete</button>
+              </td>
+            </tr>`;
+        })
+        .join("")
+      : '<tr><td colspan="5" class="muted">No user-submitted route reports match this filter.</td></tr>';
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function reviewAdminSubmission(id, status) {
+  const note = window.prompt(`Optional admin review note for marking submission #${id} as "${status}":`, "");
+  if (note === null) return;
+  try {
+    const res = await apiRequest(`/api/admin/submissions/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status, admin_note: note.trim() }),
+    });
+    showAdminFeedback(res.message, "success");
+    await Promise.all([loadAdminSubmissions(), loadAdminOverview()]);
+  } catch (err) {
+    showAdminFeedback(err.message, "error");
+  }
+}
+
+async function deleteAdminSubmission(id) {
+  if (!confirm("Delete this user submission?")) return;
+  try {
+    const res = await apiRequest(`/api/admin/submissions/${id}`, { method: "DELETE" });
+    showAdminFeedback(res.message, "success");
+    await Promise.all([loadAdminSubmissions(), loadAdminOverview()]);
   } catch (err) {
     showAdminFeedback(err.message, "error");
   }

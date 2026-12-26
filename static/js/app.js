@@ -1781,9 +1781,35 @@ function openRouteAtStop(routeId, stopId) {
   navigateTo("routes");
 }
 
+async function submitPassengerRouteInfo(event) {
+  event.preventDefault();
+  const payload = {
+    route_number: document.getElementById("sub-route").value,
+    submission_type: document.getElementById("sub-type").value,
+    submitter_name: document.getElementById("sub-name").value.trim(),
+    submitter_contact: document.getElementById("sub-contact").value.trim(),
+    stop_name: document.getElementById("sub-stop").value.trim(),
+    details: document.getElementById("sub-details").value.trim(),
+  };
+  try {
+    const res = await apiRequest("/api/route-submissions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    document.getElementById("passenger-submission-form").reset();
+    setStatusBox("sub-feedback", res.message, "success");
+  } catch (err) {
+    setStatusBox("sub-feedback", err.message, "error");
+  }
+}
+
 // Initialize on load
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof setLanguage === "function") setLanguage(getCurrentLanguage());
   if (typeof loadGoogleMapsSdk === "function") loadGoogleMapsSdk();
+  const initialView = window.MT_INITIAL_VIEW || "home";
+  if (initialView && initialView !== "home" && typeof navigateTo === "function") {
+    navigateTo(initialView);
+  }
   loadHomeSummary();
 });

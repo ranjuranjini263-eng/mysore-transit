@@ -42,6 +42,7 @@ REQUIRED_TABLES = [
     "route_coordinates",
     "driver_demo_gps",
     "live_gps",
+    "route_submissions",
 ]
 
 REQUIRED_COLUMNS = {

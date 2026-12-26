@@ -194,6 +194,23 @@ CREATE TABLE IF NOT EXISTS live_gps (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS route_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_number TEXT NOT NULL,
+  submitter_name TEXT NOT NULL DEFAULT 'Anonymous Passenger',
+  submitter_contact TEXT NOT NULL DEFAULT '',
+  stop_name TEXT NOT NULL DEFAULT '',
+  submission_type TEXT NOT NULL DEFAULT 'general'
+    CHECK (submission_type IN ('new_stop', 'timing_update', 'route_correction', 'fare_update', 'general')),
+  details TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'rejected')),
+  admin_note TEXT NOT NULL DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_rss_route_id ON route_stop_sequence(route_id);
 CREATE INDEX IF NOT EXISTS idx_rss_stop_id ON route_stop_sequence(stop_id);
 CREATE INDEX IF NOT EXISTS idx_sched_route_id ON bus_schedules(route_id);
@@ -204,6 +221,7 @@ CREATE INDEX IF NOT EXISTS idx_gps_bus_recorded ON gps_locations(bus_id, recorde
 CREATE INDEX IF NOT EXISTS idx_gps_bus_hist_recorded ON gps_locations(bus_id, is_historical, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_demo_gps_route_time ON driver_demo_gps(route_number, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_live_gps_route_time ON live_gps(route_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_route_sub_status ON route_submissions(status, created_at);
 """
 
 
@@ -431,8 +449,25 @@ def _ensure_sqlite_initialized(conn):
               longitude REAL NOT NULL,
               UNIQUE (route_id, point_seq)
             );
+            CREATE TABLE IF NOT EXISTS route_submissions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              route_number TEXT NOT NULL,
+              submitter_name TEXT NOT NULL DEFAULT 'Anonymous Passenger',
+              submitter_contact TEXT NOT NULL DEFAULT '',
+              stop_name TEXT NOT NULL DEFAULT '',
+              submission_type TEXT NOT NULL DEFAULT 'general'
+                CHECK (submission_type IN ('new_stop', 'timing_update', 'route_correction', 'fare_update', 'general')),
+              details TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'rejected')),
+              admin_note TEXT NOT NULL DEFAULT '',
+              reviewed_by TEXT,
+              reviewed_at TEXT,
+              created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
             CREATE INDEX IF NOT EXISTS idx_sim_gps_route_time ON simulated_gps_locations(route_id, recorded_at);
             CREATE INDEX IF NOT EXISTS idx_route_coords_route_seq ON route_coordinates(route_id, point_seq);
+            CREATE INDEX IF NOT EXISTS idx_route_sub_status ON route_submissions(status, created_at);
             """
         )
         conn.commit()

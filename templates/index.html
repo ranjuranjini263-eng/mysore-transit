@@ -462,14 +462,63 @@
           </ul>
         </div>
       </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h3>Submit Route / Stop Update for Bus Admin Review</h3>
+        <p class="muted" style="margin-top:0;">Spotted a missing stop, timing change, or route correction on Mysuru buses? Submit it below — Bus Admins verify every report before publishing.</p>
+        <form id="passenger-submission-form" onsubmit="submitPassengerRouteInfo(event)" novalidate>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="sub-route">Route Number *</label>
+              <select id="sub-route" required>
+                <option value="201">Route 201 — Chamundi Betta</option>
+                <option value="119">Route 119 — L&amp;T via Gokulam</option>
+                <option value="116">Route 116 — L&amp;T via ESI / Metagalli</option>
+                <option value="62">Route 62 — Ramakrishna Nagar</option>
+                <option value="303">Route 303 — KRS Dam</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="sub-type">Update Type *</label>
+              <select id="sub-type" required>
+                <option value="new_stop">Missing / New Stop</option>
+                <option value="timing_update">Timing Update</option>
+                <option value="route_correction">Route Correction</option>
+                <option value="fare_update">Fare Information</option>
+                <option value="general">General Feedback</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="sub-name">Your Name (optional)</label>
+              <input id="sub-name" type="text" maxlength="120" placeholder="Anonymous Passenger" />
+            </div>
+            <div class="form-group">
+              <label for="sub-contact">Phone / Email (optional)</label>
+              <input id="sub-contact" type="text" maxlength="120" placeholder="For verification follow-up" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="sub-stop">Stop Name (if applicable)</label>
+            <input id="sub-stop" type="text" maxlength="150" placeholder="e.g., Tavare Katte, Kurubarahalli Circle" />
+          </div>
+          <div class="form-group">
+            <label for="sub-details">Details *</label>
+            <textarea id="sub-details" rows="2" maxlength="1000" required placeholder="Describe the observed timing, stop bay, or route detail..."></textarea>
+          </div>
+          <div id="sub-feedback" class="status-box hidden"></div>
+          <button type="submit" class="btn btn-primary">Submit for Admin Review</button>
+        </form>
+      </div>
     </section>
 
-    <!-- VIEW 8: ADMIN LOGIN & DASHBOARD -->
+    <!-- VIEW 8: BUS ADMIN LOGIN & DEDICATED DASHBOARD -->
     <section id="view-admin" class="view" aria-labelledby="admin-heading">
       <div class="page-head">
         <div>
-          <h2 id="admin-heading" data-i18n="adminTitle">Administrator Dashboard</h2>
-          <p class="muted">Manage stops, routes, stop sequences, schedules, fleet buses, GPS status, and data verification.</p>
+          <h2 id="admin-heading" data-i18n="adminTitle">Bus Admin Dashboard</h2>
+          <p class="muted">MYSURU TRANSIT &mdash; manage buses, routes, stops, timings, GPS tracking, verification, and user-submitted updates.</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span id="admin-user-badge" class="badge hidden"></span>
@@ -478,7 +527,8 @@
       </div>
 
       <div id="admin-login-card" class="card auth-card">
-        <h3>Admin Sign In</h3>
+        <h3>Bus Admin Sign In</h3>
+        <p class="muted" style="margin-top:0;">Authorised Mysuru Transit administrators only. Normal passengers cannot access this dashboard.</p>
         <form id="admin-login-form" onsubmit="handleAdminLogin(event)" novalidate>
           <div class="form-group">
             <label for="admin-username">Username</label>
@@ -489,25 +539,67 @@
             <input id="admin-password" type="password" autocomplete="current-password" required placeholder="Enter password" />
           </div>
           <div id="admin-login-error" class="status-box error hidden"></div>
-          <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Sign In</button>
+          <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Sign In to Bus Admin Dashboard</button>
         </form>
       </div>
 
       <div id="admin-dashboard" class="hidden">
         <div class="admin-tabs" role="tablist">
-          <button class="tab-btn active" data-tab="routes" onclick="switchAdminTab('routes')">Routes</button>
+          <button class="tab-btn active" data-tab="overview" onclick="switchAdminTab('overview')">Overview</button>
+          <button class="tab-btn" data-tab="routes" onclick="switchAdminTab('routes')">Routes</button>
           <button class="tab-btn" data-tab="stops" onclick="switchAdminTab('stops')">Bus Stops</button>
           <button class="tab-btn" data-tab="sequence" onclick="switchAdminTab('sequence')">Stop Sequence</button>
           <button class="tab-btn" data-tab="timings" onclick="switchAdminTab('timings')">Schedules</button>
           <button class="tab-btn" data-tab="buses" onclick="switchAdminTab('buses')">Fleet &amp; Buses</button>
+          <button class="tab-btn" data-tab="submissions" onclick="switchAdminTab('submissions')">User Submissions <span id="admin-sub-badge" class="badge badge-needs_verification hidden" style="margin-left:4px;">0</span></button>
           <button class="tab-btn" data-tab="upload" onclick="switchAdminTab('upload')">GPS Data Upload</button>
           <button class="tab-btn" data-tab="gps" onclick="switchAdminTab('gps')">GPS Playback &amp; Monitor</button>
         </div>
 
         <div id="admin-feedback" class="status-box hidden"></div>
 
+        <!-- TAB: OVERVIEW & STATISTICS -->
+        <div id="admin-tab-overview" class="admin-tab-panel active">
+          <div id="admin-overview-stats" class="stats-grid" style="margin-bottom:16px;">
+            <div class="stat-card"><span class="stat-label">Loading</span><span class="stat-value">…</span></div>
+          </div>
+
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-head-row" style="flex-wrap:wrap;margin-bottom:10px;">
+              <h3 style="margin:0;">Quick Management Actions</h3>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="loadAdminOverview()">Refresh Statistics</button>
+            </div>
+            <div class="action-grid">
+              <button type="button" class="action-card" onclick="switchAdminTab('buses')"><strong>Fleet &amp; Buses</strong><span>Add, edit, delete buses &amp; device tokens</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('routes')"><strong>Routes &amp; Verification</strong><span>Manage route numbers &amp; verification status</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('stops')"><strong>Stops &amp; Schedules</strong><span>Update bus stops, coordinates &amp; timings</span></button>
+              <button type="button" class="action-card" onclick="switchAdminTab('submissions')"><strong>User Submissions</strong><span>Review passenger-submitted route reports</span></button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Route Verification &amp; Data Coverage (Live DB)</h3>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Route</th>
+                    <th>Corridor</th>
+                    <th>Stops</th>
+                    <th>Schedules</th>
+                    <th>Buses</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-overview-routes-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB: ROUTES -->
-        <div id="admin-tab-routes" class="admin-tab-panel active">
+        <div id="admin-tab-routes" class="admin-tab-panel">
           <div class="split-layout">
             <div class="card">
               <h3 id="route-form-title">Add Route</h3>
@@ -834,6 +926,41 @@
           </div>
         </div>
 
+        <!-- TAB: USER SUBMISSIONS -->
+        <div id="admin-tab-submissions" class="admin-tab-panel">
+          <div class="card">
+            <div class="card-head-row" style="flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">User-Submitted Route Information</h3>
+                <p class="muted" style="margin:4px 0 0;">Verify passenger reports before updating official routes, stops, or timings.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <select id="admin-sub-filter" onchange="loadAdminSubmissions()" style="width:auto;">
+                  <option value="">All Statuses</option>
+                  <option value="pending" selected>Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-primary" onclick="loadAdminSubmissions()">Refresh</button>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Route</th>
+                    <th>Type / Stop</th>
+                    <th>Details &amp; Submitter</th>
+                    <th>Status</th>
+                    <th>Review Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-submissions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB: GPS DATA UPLOAD -->
         <div id="admin-tab-upload" class="admin-tab-panel">
           <div class="split-layout">
@@ -952,14 +1079,15 @@
     crossorigin=""
   ></script>
   <script>
+    window.MT_INITIAL_VIEW = {{ (initial_view or 'home')|tojson }};
     window.MT_MAPS_CONFIG = {
       browserKey: {{ (google_maps_browser_key or '')|tojson }},
       mapId: {{ (google_maps_map_id or '')|tojson }}
     };
   </script>
   <script src="{{ url_for('static', filename='js/maps.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=2"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=18"></script>
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=3"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=19"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=6"></script>
 </body>
 </html>
